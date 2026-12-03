@@ -25,7 +25,16 @@ FILE="$OUT/grain_engine-$VER.tar.gz"
 mkdir -p "$OUT"
 rm -f "$FILE"
 
-git archive --format=tar.gz --prefix=grain_engine/ -o "$FILE" HEAD
+# 只打包消费方运行所需内容（Dart 源码 + 插件模块 + 两个平台的原生库 + 许可）。
+# 开发者内容（pdk、example、docs、tool、release-notes、CI 配置）不进入产物。
+git archive --format=tar.gz --prefix=grain_engine/ -o "$FILE" HEAD \
+  pubspec.yaml \
+  lib \
+  android \
+  native/windows-x64 \
+  native/NOTICE.md \
+  LICENSE \
+  THIRD_PARTY_LICENSE.txt
 
 SHA=$(sha256sum "$FILE" | cut -d' ' -f1)
 echo "产物: $FILE"

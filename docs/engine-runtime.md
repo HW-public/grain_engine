@@ -148,6 +148,20 @@ CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER="<rustup>/toolchains/stable-x86_64-pc
 > 打包基于 `git archive HEAD`，未提交的改动不会进产物。
 > 本地想提前验证可手动执行 `./tool/package_release.sh`。
 
+产物只包含消费方运行所需内容（白名单）：
+
+```
+pubspec.yaml
+lib/                     # Dart 源码（含 assets）
+android/                 # Flutter 插件模块（含 jniLibs）
+native/windows-x64/      # Windows 预编译 DLL
+native/NOTICE.md
+LICENSE
+THIRD_PARTY_LICENSE.txt
+```
+
+`pdk/`、`example/`、`docs/`、`tool/`、`release-notes/`、CI 配置等开发内容不进入产物。
+
 ### 消费（Flutter App）
 
 消费方在仓库根放 `.engine-version`（内容如 `0.1.0`），依赖写成：
