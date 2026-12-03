@@ -8,8 +8,11 @@ publish_to: none
 
 environment:
   sdk: ^3.10.0
+  flutter: ">=3.10.0"
 
 dependencies:
+  flutter:
+    sdk: flutter
   # grain_wasm 已按架构吸收（Dart 在 lib/src/grain_wasm，Rust 在 native/runtime），
   # 其 MIT 许可见 THIRD_PARTY_LICENSE.txt。
   ffi: ^2.2.0
@@ -25,6 +28,13 @@ dependencies:
   crypto: ^3.0.8
 
 flutter:
+  # Android 插件模块只负责随包分发原生库（android/src/main/jniLibs），
+  # App 构建时由 Flutter 工具链自动合并，无需 App 侧维护 jniLibs。
+  plugin:
+    platforms:
+      android:
+        package: com.grain.engine
+        pluginClass: GrainEnginePlugin
   assets:
     - lib/assets/
 

@@ -31,3 +31,6 @@ pdk/rust/Cargo.lock
 
 # 本地编译产物（Android jniLibs）
 native/runtime/jniLibs/
+
+# 发布产物（tool/package_release.sh）
+dist/

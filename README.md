@@ -141,8 +141,12 @@ repository exists to make that greenfield buildable.
 
 ```
 lib/            Dart engine package (everything on the host side)
+android/        Flutter plugin module — ships prebuilt Android runtime libs (jniLibs)
+native/runtime/ Rust WASM runtime (crate grain_wasm_dart) + Android build script
+native/windows-x64/ Prebuilt Windows runtime DLL
 pdk/rust/       Rust PDK + proc macros + sample plugins + tooling
 docs/           abi.md (authoritative protocol) · plugin-development.md (author guide)
+                · engine-runtime.md (native build & distribution)
 example/        Runnable harness (one command reproduces all eight verdicts)
 ```
 

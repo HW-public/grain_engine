@@ -1,0 +1,55 @@
+name: release
+
+# 推送 v* tag 自动打包引擎产物并创建 GitHub Release。
+# 产物：dist/grain_engine-<version>.tar.gz（消费方 fetch 脚本按此命名下载）。
+# 正文：仓库 release-notes/<tag>.md（随代码提交、可回溯）；
+#       文件不存在时回退 GitHub 自动生成的 release notes。
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify tag matches pubspec version
+        run: |
+          VER=$(awk '/^version:/{print $2; exit}' pubspec.yaml)
+          if [ "v$VER" != "${GITHUB_REF_NAME}" ]; then
+            echo "tag ${GITHUB_REF_NAME} 与 pubspec version $VER 不一致" >&2
+            exit 1
+          fi
+
+      - name: Package engine artifact
+        run: bash tool/package_release.sh
+
+      - name: Read release notes
+        id: notes
+        run: |
+          f="release-notes/${GITHUB_REF_NAME}.md"
+          if [ -f "$f" ]; then
+            {
+              echo "has=true"
+              echo "body<<EOF_NOTES"
+              cat "$f"
+              echo "EOF_NOTES"
+            } >> "$GITHUB_OUTPUT"
+          else
+            echo "has=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/grain_engine-*.tar.gz
+          body: ${{ steps.notes.outputs.body }}
+          generate_release_notes: ${{ steps.notes.outputs.has != 'true' }}
