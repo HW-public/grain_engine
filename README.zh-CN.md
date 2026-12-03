@@ -26,9 +26,9 @@
 - **元数据内嵌** — 名称/版本/类型/包名存于 `.wasm` custom section，
   不执行任何代码即可读取与索引
 - **轻量** — 单插件内存约 2.3MB，冷启动毫秒级
-- **开箱即用** — wasm_run 原生库已内嵌（Windows x64），首次 `instantiate`
+- **开箱即用** — grain_wasm 原生库已内嵌（Windows x64），首次 `instantiate`
   自动落到官方查找目录，无需 setup 命令、无需下载；其他平台执行
-  `dart run wasm_run:setup`（见 [native/NOTICE.md](native/NOTICE.md)）
+  本地 cargo 构建原生库（见 native/NOTICE.md）（见 [native/NOTICE.md](native/NOTICE.md)）
 
 ## 30 秒上手
 
@@ -88,7 +88,7 @@ WASM_DIR=../../pdk/rust/target/wasm32-unknown-unknown/release flutter run -d win
 │ 你的 Flutter App                                │
 │  ┌──────────────────────────────────────────┐  │
 │  │ grain_engine（本仓库 lib/，~550 行 Dart） │  │
-│  │  · 装载/实例化（wasm_run FFI → wasmtime） │  │
+│  │  · 装载/实例化（grain_wasm FFI → wasmtime） │  │
 │  │  · grain_* 能力进口（dio/xpath/crypto）   │  │
 │  │  · 异步泵 + NUL 字符串 ABI + fuel 控制    │  │
 │  └──────────────────────────────────────────┘  │
@@ -147,5 +147,5 @@ example/        可运行 harness（八项判决一键复现）
 
 - ABI 版本：v0.2（见 [docs/abi.md](docs/abi.md)，预 v1 前可能调整）
 - 本仓库：MIT（© 2026 HW）
-- 运行时依赖：[wasm_run](https://pub.dev/packages/wasm_run)（MIT）→
+- 运行时依赖：内嵌的 WASM 运行时（MIT）→
   [wasmtime](https://wasmtime.dev/)（Apache-2.0），均为成熟开源件

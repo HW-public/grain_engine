@@ -28,3 +28,6 @@ example/harness/harness_output.txt
 example/harness/.dart_tool/wasm_run/
 /pubspec.lock
 pdk/rust/Cargo.lock
+
+# 本地编译产物（Android jniLibs）
+native/runtime/jniLibs/

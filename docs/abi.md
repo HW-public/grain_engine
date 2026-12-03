@@ -125,7 +125,7 @@ detail/watch 路由演示）。
 
 ## 异步桥（核心结论）
 
-wasm_run 的 import 是纯同步 Dart 闭包，guest 调用栈无法挂起，wasm_run 无
+grain_wasm 的 import 是纯同步 Dart 闭包，guest 调用栈无法挂起，grain_wasm 无
 async import。落地架构（guest PDK 的 async/await 状态机 + 宿主泵）：
 
 1. 宿主调 `latest(page)` → `#[plugin_fn]` 生成的导出函数把插件 async fn 装进
@@ -175,7 +175,7 @@ harness 在六项之后另有 [7]/[8] 两项 detail/watch 判决（360zy 详情 
 
 ## 宿主环境踩坑记录
 
-- **wasm_run 原生库不在 pub 包**：首次使用需 `dart run wasm_run:setup` 从
+- **grain_wasm 原生库不在 pub 包**：首次使用需 本地 cargo 构建原生库（见 native/NOTICE.md） 从
   github releases 拉取（约 20MB），网络受限环境需重试或断点续传。
 - **Windows GUI runner 不透传 argv**：`Platform.executableArguments` 拿不到
   启动参数，harness 用 `WASM_DIR` 环境变量覆盖插件目录。
@@ -183,7 +183,7 @@ harness 在六项之后另有 [7]/[8] 两项 detail/watch 判决（360zy 详情 
   `#[link(wasm_import_module = "grain")]` 才能对上宿主注册的 module "grain"
   （PDK 已处理，插件作者无感）。
 - **wasm 内存增长会 detach 宿主侧 DataView**：宿主每次访问线性内存都要新建视图。
-- **import 回调里抛异常会直接 segfault 整个进程**（wasm_run 实测）：宿主侧
+- **import 回调里抛异常会直接 segfault 整个进程**（grain_wasm 实测）：宿主侧
   event_wait 把异常兜成 -2 未知 handle，错误细节走宿主日志。
 - **dio 把响应 header 名规范为小写**（`date`），guest 按 ABI 约定大小写敏感查
   `Date`——宿主在 headerMap 补规范大小写键。

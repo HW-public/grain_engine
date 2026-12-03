@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 /// Minimal WASM binary reader used to extract custom sections
-/// (wasm_run does not expose a custom-section API, so the host parses
+/// (grain_wasm does not expose a custom-section API, so the host parses
 /// the raw module bytes itself before compiling).
 class WasmBinary {
   WasmBinary._();

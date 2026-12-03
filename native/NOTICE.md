@@ -1,19 +1,18 @@
 # Bundled native binaries / 内嵌原生库声明
 
-grain_engine ships prebuilt copies of the wasm_run native library so that
-consumers do not need to download anything at setup time.
-（grain_engine 内嵌 wasm_run 原生库的预编译副本，消费方无需在配置阶段下载。）
+grain_engine 内嵌了第三方 WASM 运行时（MIT）的预编译原生库，消费方无需在
+配置阶段下载。第三方许可全文见 [THIRD_PARTY_LICENSE.txt](../THIRD_PARTY_LICENSE.txt)。
 
-## native/windows-x64/wasm_run_dart.dll
+## native/windows-x64/grain_wasm_dart.dll
 
-- Upstream: [wasm_run](https://github.com/juancastillo0/wasm_run),
-  release `wasm_run-v0.1.0+2`, artifact `other.tar.gz` → `windows-x64/`
-- License: MIT (see upstream LICENSE);
-  bundles [wasmtime](https://github.com/bytecodealliance/wasmtime),
+- 源码：本仓库 `native/runtime/`（Dart 绑定在 `lib/src/grain_wasm/`）
+- 构建：`cd native/runtime && cargo build --release`
+  （宿主工具链 x86_64-pc-windows-msvc；无 MSVC Build Tools 时用 rust-lld 链接）
+- flutter_rust_bridge 版本与 Dart 绑定一致（2.12.0），不会出现库/代码错配
+- 静态链接 [wasmtime](https://github.com/bytecodealliance/wasmtime)，
   license Apache-2.0 WITH LLVM-exception
-- Loaded via wasm_run's official fallback path
-  (`{project}/.dart_tool/wasm_run/`, see `lib/src/native_bootstrap.dart`)
-- 与包内 wasm_run Dart 代码（0.1.0+2）版本锁定，不会出现库/代码版本错配。
+- 加载：`lib/src/native_bootstrap.dart` 把 DLL 拷到
+  `{project}/.dart_tool/grain_wasm/` 并显式调用 `GrainWasmLibrary.setUp()`
 
-macOS / Linux / Android 暂未内嵌：桌面端仍可用 wasm_run 官方 setup 命令
-（`dart run wasm_run:setup`），Android 需要插件化打包（见 Roadmap）。
+macOS / Linux 暂未内嵌（可用本地 cargo 构建）：
+Android 原生库随 grain_video 的 `jniLibs` 分发（16KB 页对齐）。

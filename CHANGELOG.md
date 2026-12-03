@@ -15,7 +15,7 @@
 
 ### Added
 
-- 引擎宿主（`lib/`）：wasm_run FFI → wasmtime 装载/实例化，fuel 掐死、trap 隔离、
+- 引擎宿主（`lib/`）：grain_wasm FFI → wasmtime 装载/实例化，fuel 掐死、trap 隔离、
   多实例并存
 - ABI v0（`docs/abi.md` 权威）：NUL 结尾 UTF-8 字符串 ABI、guest handle slab、
   `grain_*` 能力 import 白名单（HTTP / XPath / MD5 / Base64 / log / event_wait）
@@ -28,4 +28,4 @@
 ### Notes
 
 - ABI v0 为冻结期协议，v1 前可能调整；涉及 ABI 的改动请先开 issue 讨论
-- 运行时依赖：wasm_run（MIT）→ wasmtime（Apache-2.0）
+- 运行时依赖：grain_wasm（MIT）→ wasmtime（Apache-2.0）

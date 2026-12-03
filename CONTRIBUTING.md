@@ -26,7 +26,7 @@ grain_engine 是一个 **Flutter 原生 WASM 插件引擎**：插件可用任意
 ### 本机常见坑
 
 - **Windows 无 MSVC Build Tools**：宿主侧构件（proc-macro 等）需要链接器，`.cargo/config.toml` 已配置使用 rustc 自带的 `rust-lld`，无需安装 VS Build Tools。wasm32 目标不受影响（rust-lld 本就是其默认链接器）。
-- **首次使用 wasm_run**：其原生库不在 pub 包内，需运行 `dart run wasm_run:setup` 从 GitHub Releases 拉取（约 20MB），网络受限时可能需重试。
+- **首次使用 grain_wasm**：其原生库不在 pub 包内，需运行 本地 cargo 构建原生库（见 native/NOTICE.md） 从 GitHub Releases 拉取（约 20MB），网络受限时可能需重试。
 - **网络镜像**：`pdk/rust/.cargo/config.toml` 配置了 rsproxy 镜像（贡献者所在网络环境受限）。如果你的网络可直连 crates.io，可以忽略或自行调整。
 
 ## Build, Test, Verify / 构建、测试、验证

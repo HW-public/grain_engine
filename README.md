@@ -31,10 +31,10 @@ by the VM itself.
 - **Embedded metadata** — name/version/type/package live in a `.wasm` custom
   section; index and inspect plugins without executing a single instruction
 - **Lightweight** — ~2.3MB per plugin, millisecond-class cold start
-- **Batteries included** — the wasm_run native library is embedded (Windows
-  x64); the first `instantiate` places it into wasm_run's official lookup
+- **Batteries included** — the grain_wasm native library is embedded (Windows
+  x64); the first `instantiate` places it into grain_wasm's official lookup
   directory automatically — no setup command, no download. Other platforms:
-  `dart run wasm_run:setup` (see [native/NOTICE.md](native/NOTICE.md))
+  本地 cargo 构建原生库（见 native/NOTICE.md） (see [native/NOTICE.md](native/NOTICE.md))
 
 ## Quickstart
 
@@ -95,7 +95,7 @@ WASM_DIR=../../pdk/rust/target/wasm32-unknown-unknown/release flutter run -d win
 │  ┌──────────────────────────────────────────┐  │
 │  │ grain_engine (lib/ in this repo,         │  │
 │  │   ~550 lines of Dart)                    │  │
-│  │  · load/instantiate (wasm_run FFI →      │  │
+│  │  · load/instantiate (grain_wasm FFI →      │  │
 │  │    wasmtime)                             │  │
 │  │  · grain_* capability imports (dio/       │  │
 │  │    xpath/crypto)                         │  │
@@ -159,5 +159,5 @@ example/        Runnable harness (one command reproduces all eight verdicts)
 
 - ABI version: v0.2 (see [docs/abi.md](docs/abi.md); may change before v1)
 - This repository: MIT (© 2026 HW)
-- Runtime dependencies: [wasm_run](https://pub.dev/packages/wasm_run) (MIT) →
+- Runtime dependencies: 内嵌的 WASM 运行时 (MIT) →
   [wasmtime](https://wasmtime.dev/) (Apache-2.0) — both mature open-source projects

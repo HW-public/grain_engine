@@ -7,14 +7,26 @@ version: 0.1.0
 publish_to: none
 
 environment:
-  sdk: ^3.8.0
+  sdk: ^3.10.0
 
 dependencies:
-  wasm_run: ^0.1.0+2
+  # grain_wasm 已按架构吸收（Dart 在 lib/src/grain_wasm，Rust 在 native/runtime），
+  # 其 MIT 许可见 THIRD_PARTY_LICENSE.txt。
+  ffi: ^2.2.0
+  flutter_rust_bridge: 2.12.0 # 与已生成的 frb_generated.dart 绑定一致
+  freezed_annotation: ^3.0.0
+  logging: ^1.1.0
+  collection: ^1.17.0
+  web: ^1.1.1
+  meta: ^1.17.0
   dio: ^5.11.1
   html: ^0.15.7
   xpath_selector_html_parser: ^3.0.1
   crypto: ^3.0.8
+
+flutter:
+  assets:
+    - lib/assets/
 
 dev_dependencies:
   lints: ^5.0.0

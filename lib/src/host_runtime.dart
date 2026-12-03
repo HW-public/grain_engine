@@ -5,7 +5,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
-import 'package:wasm_run/wasm_run.dart';
+import 'package:grain_engine/src/grain_wasm/grain_wasm.dart';
 import 'package:xpath_selector_html_parser/xpath_selector_html_parser.dart';
 
 import 'wasm_binary.dart';
@@ -54,8 +54,8 @@ import 'native_bootstrap.dart';
 /// - 通用错误信封 {"code":...,"message":...,"detail"?,"httpStatus"?}
 ///   （旧式 v0 {"error":"..."} 仍被 guest PDK 容忍，宿主侧回退 PluginException）
 ///
-/// 异步桥（判决项 #2 核心结论）：wasm_run 的 import 是纯同步 Dart 闭包，
-/// guest 调用栈无法挂起，wasm_run 无 async import。guest 的 future 每次
+/// 异步桥（判决项 #2 核心结论）：grain_wasm 的 import 是纯同步 Dart 闭包，
+/// guest 调用栈无法挂起，grain_wasm 无 async import。guest 的 future 每次
 /// take_result 被 poll 一次，Pending 时 guest 调 grain_event_wait 同步取结果：
 /// 宿主把已完成 Future 的响应写进 guest 申请的 buf；未完成返回 0。真正的
 /// 异步推进在宿主 pump：take_result 返 0 且无错误时 await 已登记的未来再重试。
@@ -116,7 +116,7 @@ class GrainPlugin {
     if (perCallFuel != null && !consumeFuel) {
       throw ArgumentError('perCallFuel requires consumeFuel: true');
     }
-    await ensureBundledWasmRunNative();
+    await ensureBundledGrainWasmNative();
     final bytes = await File(path).readAsBytes();
     final name = path
         .split(Platform.pathSeparator)
@@ -487,7 +487,7 @@ class GrainPlugin {
   String readStr(int ptr, int len) => utf8.decode(readBytes(ptr, len));
 
   void _log(int level, int ptr, int len) {
-    // import 回调里抛异常会直接 segfault 整个进程（wasm_run 实测），必须兜死。
+    // import 回调里抛异常会直接 segfault 整个进程（grain_wasm 实测），必须兜死。
     try {
       _record(level, readStr(ptr, len));
     } catch (e) {
@@ -637,7 +637,7 @@ class GrainPlugin {
 
   /// 同步闭包无法挂起：已完成则把响应原始字节写进 guest buf；未完成 0。
   /// 成功投递后移除登记：guest 的 HostOp 一旦取到结果便不再使用该 handle。
-  /// 注意：import 回调里抛异常会直接 segfault 整个进程（wasm_run 实测），
+  /// 注意：import 回调里抛异常会直接 segfault 整个进程（grain_wasm 实测），
   /// 这里兜成 -2 未知 handle，错误细节走宿主日志。
   int _eventWait(int handle, int bufPtr, int bufCap) {
     try {

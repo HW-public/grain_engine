@@ -36,4 +36,4 @@ cd example/harness && WASM_DIR=../../pdk/rust/target/wasm32-unknown-unknown/rele
 
 ## 补充说明
 
-（网络环境、是否使用镜像、是否首次运行 wasm_run:setup 等可能有帮助的信息）
+（网络环境、是否使用镜像、是否首次运行 本地 cargo 构建原生库 等可能有帮助的信息）

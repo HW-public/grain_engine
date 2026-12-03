@@ -18,7 +18,7 @@ Future<void> main() async {
     buffer.writeln(line);
   }
 
-  emit('=== grain_engine example harness (wasm_run host) ===');
+  emit('=== grain_engine example harness (grain_wasm host) ===');
   emit('dart: ${Platform.version}');
 
   final guestDir = Directory(_wasmDirArg() ?? _defaultGuestDir());
@@ -238,7 +238,7 @@ Future<void> _fuelVerdict(String path, void Function(String) emit) async {
       plugin.dispose();
     }
   } catch (e) {
-    emit('[3] fuel: N/A — wasm_run fuel API failed: $e');
+    emit('[3] fuel: N/A — grain_wasm fuel API failed: $e');
   }
 }
 
