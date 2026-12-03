@@ -113,7 +113,7 @@ Future<GrainWasmDart> defaultInstance() async {
   } catch (_) {
     try {
       final externalLib = localTestingLibraryImpl();
-      return _createWrapper(externalLib);
+      return await _createWrapper(externalLib);
     } catch (_) {
       try {
         await RustLib.init();

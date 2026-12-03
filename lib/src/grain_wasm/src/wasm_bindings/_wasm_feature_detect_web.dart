@@ -1,6 +1,4 @@
 @JS()
-library wasm_feature_detect;
-
 import 'dart:js_interop';
 
 @JS('wasmFeatureDetect')

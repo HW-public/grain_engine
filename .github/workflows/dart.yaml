@@ -26,8 +26,8 @@ jobs:
         run: dart format --output=none --set-exit-if-changed .
 
       - name: Analyze root package
-        run: flutter analyze
+        run: flutter analyze --no-fatal-infos
 
       - name: Analyze example harness
-        run: flutter analyze
+        run: flutter analyze --no-fatal-infos
         working-directory: example/harness

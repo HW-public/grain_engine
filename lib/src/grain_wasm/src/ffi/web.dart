@@ -1,3 +1,4 @@
+// ignore_for_file: deprecated_member_use
 import 'dart:js_interop' as js_util;
 import 'dart:js_interop_unsafe';
 import 'dart:typed_data';

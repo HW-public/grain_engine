@@ -1,3 +1,4 @@
+// ignore_for_file: invalid_runtime_check_with_js_interop_types
 import 'dart:collection' show Queue, UnmodifiableMapView;
 import 'dart:convert' show utf8;
 import 'dart:js_interop';

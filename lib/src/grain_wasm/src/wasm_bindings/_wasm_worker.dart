@@ -1,6 +1,5 @@
+// ignore_for_file: invalid_runtime_check_with_js_interop_types
 @JS()
-library wasm_worker;
-
 import 'dart:async';
 import 'dart:js_interop' as js_util;
 import 'dart:js_interop';

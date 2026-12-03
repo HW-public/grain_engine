@@ -158,7 +158,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   WasiStackLimits dco_decode_box_autoadd_wasi_stack_limits(dynamic raw);
 
   @protected
-  GrainWasmInstanceId dco_decode_box_autoadd_grain_wasm_instance_id(dynamic raw);
+  GrainWasmInstanceId dco_decode_box_autoadd_grain_wasm_instance_id(
+    dynamic raw,
+  );
 
   @protected
   GrainWasmModuleId dco_decode_box_autoadd_grain_wasm_module_id(dynamic raw);
@@ -732,7 +734,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  GrainWasmModuleId sse_decode_grain_wasm_module_id(SseDeserializer deserializer);
+  GrainWasmModuleId sse_decode_grain_wasm_module_id(
+    SseDeserializer deserializer,
+  );
 
   @protected
   GrainWasmSharedMemory sse_decode_grain_wasm_shared_memory(
@@ -921,7 +925,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   }
 
   @protected
-  JSAny cst_encode_box_autoadd_grain_wasm_shared_memory(GrainWasmSharedMemory raw) {
+  JSAny cst_encode_box_autoadd_grain_wasm_shared_memory(
+    GrainWasmSharedMemory raw,
+  ) {
     // Codec=Cst (C-struct based), see doc to use other codecs
     return cst_encode_grain_wasm_shared_memory(raw);
   }
@@ -2239,16 +2245,21 @@ class RustLibWire implements BaseWire {
     JSAny that,
     int func,
     JSAny args,
-  ) =>
-      wasmModule.wire__crate__api__grain_wasm_module_id_call_function_handle_sync(
+  ) => wasmModule
+      .wire__crate__api__grain_wasm_module_id_call_function_handle_sync(
         that,
         func,
         args,
       );
 
   JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
-  wire__crate__api__grain_wasm_module_id_consume_fuel(JSAny that, JSAny delta) =>
-      wasmModule.wire__crate__api__grain_wasm_module_id_consume_fuel(that, delta);
+  wire__crate__api__grain_wasm_module_id_consume_fuel(
+    JSAny that,
+    JSAny delta,
+  ) => wasmModule.wire__crate__api__grain_wasm_module_id_consume_fuel(
+    that,
+    delta,
+  );
 
   JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
   wire__crate__api__grain_wasm_module_id_create_function(
@@ -2360,10 +2371,11 @@ class RustLibWire implements BaseWire {
   wire__crate__api__grain_wasm_module_id_get_memory_data_pointer(
     JSAny that,
     int memory,
-  ) => wasmModule.wire__crate__api__grain_wasm_module_id_get_memory_data_pointer(
-    that,
-    memory,
-  );
+  ) =>
+      wasmModule.wire__crate__api__grain_wasm_module_id_get_memory_data_pointer(
+        that,
+        memory,
+      );
 
   JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
   wire__crate__api__grain_wasm_module_id_get_memory_data_pointer_and_length(
@@ -2405,18 +2417,22 @@ class RustLibWire implements BaseWire {
   );
 
   JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
-  wire__crate__api__grain_wasm_module_id_get_table_size(JSAny that, int table) =>
-      wasmModule.wire__crate__api__grain_wasm_module_id_get_table_size(
-        that,
-        table,
-      );
+  wire__crate__api__grain_wasm_module_id_get_table_size(
+    JSAny that,
+    int table,
+  ) => wasmModule.wire__crate__api__grain_wasm_module_id_get_table_size(
+    that,
+    table,
+  );
 
   JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
-  wire__crate__api__grain_wasm_module_id_get_table_type(JSAny that, int table) =>
-      wasmModule.wire__crate__api__grain_wasm_module_id_get_table_type(
-        that,
-        table,
-      );
+  wire__crate__api__grain_wasm_module_id_get_table_type(
+    JSAny that,
+    int table,
+  ) => wasmModule.wire__crate__api__grain_wasm_module_id_get_table_type(
+    that,
+    table,
+  );
 
   JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
   wire__crate__api__grain_wasm_module_id_grow_memory(
@@ -2445,7 +2461,10 @@ class RustLibWire implements BaseWire {
   void wire__crate__api__grain_wasm_module_id_instantiate(
     NativePortType port_,
     JSAny that,
-  ) => wasmModule.wire__crate__api__grain_wasm_module_id_instantiate(port_, that);
+  ) => wasmModule.wire__crate__api__grain_wasm_module_id_instantiate(
+    port_,
+    that,
+  );
 
   JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
   wire__crate__api__grain_wasm_module_id_instantiate_sync(JSAny that) =>
@@ -2569,7 +2588,10 @@ class RustLibWire implements BaseWire {
   void wire__crate__api__grain_wasm_shared_memory_atomics(
     NativePortType port_,
     JSAny that,
-  ) => wasmModule.wire__crate__api__grain_wasm_shared_memory_atomics(port_, that);
+  ) => wasmModule.wire__crate__api__grain_wasm_shared_memory_atomics(
+    port_,
+    that,
+  );
 
   JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
   wire__crate__api__grain_wasm_shared_memory_data_pointer(JSAny that) =>
@@ -2850,16 +2872,28 @@ extension type RustLibWasmModule._(JSObject _) implements JSObject {
   wire__crate__api__grain_wasm_module_id_fuel_consumed(JSAny that);
 
   external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
-  wire__crate__api__grain_wasm_module_id_get_function_type(JSAny that, int func);
+  wire__crate__api__grain_wasm_module_id_get_function_type(
+    JSAny that,
+    int func,
+  );
 
   external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
-  wire__crate__api__grain_wasm_module_id_get_global_type(JSAny that, int global);
+  wire__crate__api__grain_wasm_module_id_get_global_type(
+    JSAny that,
+    int global,
+  );
 
   external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
-  wire__crate__api__grain_wasm_module_id_get_global_value(JSAny that, int global);
+  wire__crate__api__grain_wasm_module_id_get_global_value(
+    JSAny that,
+    int global,
+  );
 
   external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
-  wire__crate__api__grain_wasm_module_id_get_memory_data(JSAny that, int memory);
+  wire__crate__api__grain_wasm_module_id_get_memory_data(
+    JSAny that,
+    int memory,
+  );
 
   external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
   wire__crate__api__grain_wasm_module_id_get_memory_data_pointer(
@@ -2874,10 +2908,16 @@ extension type RustLibWasmModule._(JSObject _) implements JSObject {
   );
 
   external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
-  wire__crate__api__grain_wasm_module_id_get_memory_pages(JSAny that, int memory);
+  wire__crate__api__grain_wasm_module_id_get_memory_pages(
+    JSAny that,
+    int memory,
+  );
 
   external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
-  wire__crate__api__grain_wasm_module_id_get_memory_type(JSAny that, int memory);
+  wire__crate__api__grain_wasm_module_id_get_memory_type(
+    JSAny that,
+    int memory,
+  );
 
   external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
   wire__crate__api__grain_wasm_module_id_get_table(
@@ -2916,7 +2956,10 @@ extension type RustLibWasmModule._(JSObject _) implements JSObject {
   wire__crate__api__grain_wasm_module_id_instantiate_sync(JSAny that);
 
   external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
-  wire__crate__api__grain_wasm_module_id_link_imports(JSAny that, JSAny imports);
+  wire__crate__api__grain_wasm_module_id_link_imports(
+    JSAny that,
+    JSAny imports,
+  );
 
   external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
   wire__crate__api__grain_wasm_module_id_read_memory(

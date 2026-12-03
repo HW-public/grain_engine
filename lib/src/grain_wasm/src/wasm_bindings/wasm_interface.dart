@@ -2,7 +2,8 @@ import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
 import 'package:grain_engine/src/grain_wasm/src/int64_bigint/int64_bigint.dart';
-import 'package:grain_engine/src/grain_wasm/src/rust/atomics.dart' show SharedMemoryWaitResult;
+import 'package:grain_engine/src/grain_wasm/src/rust/atomics.dart'
+    show SharedMemoryWaitResult;
 import 'package:grain_engine/src/grain_wasm/src/rust/config.dart'
     show EnvVariable, PreopenedDir, WasiConfigNative;
 import 'package:grain_engine/src/grain_wasm/src/rust/lib.dart' show U8Array16;
@@ -14,7 +15,8 @@ import 'package:grain_engine/src/grain_wasm/src/wasm_bindings/_wasm_interop_stub
     show isVoidReturn;
 
 export 'package:grain_engine/src/grain_wasm/src/int64_bigint/int64_bigint.dart';
-export 'package:grain_engine/src/grain_wasm/src/rust/atomics.dart' show SharedMemoryWaitResult;
+export 'package:grain_engine/src/grain_wasm/src/rust/atomics.dart'
+    show SharedMemoryWaitResult;
 export 'package:grain_engine/src/grain_wasm/src/rust/config.dart'
     show EnvVariable, PreopenedDir, WasmFeatures;
 export 'package:grain_engine/src/grain_wasm/src/rust/lib.dart' show U8Array16;

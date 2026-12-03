@@ -124,12 +124,13 @@ class GrainWasmModuleId {
     required String funcName,
     required List<WasmVal> args,
     required int numTasks,
-  }) => RustLib.instance.api.crateApiGrainWasmModuleIdCallFunctionHandleParallel(
-    that: this,
-    funcName: funcName,
-    args: args,
-    numTasks: numTasks,
-  );
+  }) =>
+      RustLib.instance.api.crateApiGrainWasmModuleIdCallFunctionHandleParallel(
+        that: this,
+        funcName: funcName,
+        args: args,
+        numTasks: numTasks,
+      );
 
   List<WasmVal> callFunctionHandleSync({
     required WFunc func,
@@ -165,8 +166,11 @@ class GrainWasmModuleId {
         mutable: mutable,
       );
 
-  Memory createMemory({required MemoryTy memoryType}) => RustLib.instance.api
-      .crateApiGrainWasmModuleIdCreateMemory(that: this, memoryType: memoryType);
+  Memory createMemory({required MemoryTy memoryType}) =>
+      RustLib.instance.api.crateApiGrainWasmModuleIdCreateMemory(
+        that: this,
+        memoryType: memoryType,
+      );
 
   Table createTable({required WasmVal value, required TableArgs tableType}) =>
       RustLib.instance.api.crateApiGrainWasmModuleIdCreateTable(
@@ -206,14 +210,18 @@ class GrainWasmModuleId {
   Uint8List getMemoryData({required Memory memory}) => RustLib.instance.api
       .crateApiGrainWasmModuleIdGetMemoryData(that: this, memory: memory);
 
-  BigInt getMemoryDataPointer({required Memory memory}) => RustLib.instance.api
-      .crateApiGrainWasmModuleIdGetMemoryDataPointer(that: this, memory: memory);
-
-  PointerAndLength getMemoryDataPointerAndLength({required Memory memory}) =>
-      RustLib.instance.api.crateApiGrainWasmModuleIdGetMemoryDataPointerAndLength(
+  BigInt getMemoryDataPointer({required Memory memory}) =>
+      RustLib.instance.api.crateApiGrainWasmModuleIdGetMemoryDataPointer(
         that: this,
         memory: memory,
       );
+
+  PointerAndLength getMemoryDataPointerAndLength({required Memory memory}) =>
+      RustLib.instance.api
+          .crateApiGrainWasmModuleIdGetMemoryDataPointerAndLength(
+            that: this,
+            memory: memory,
+          );
 
   int getMemoryPages({required Memory memory}) => RustLib.instance.api
       .crateApiGrainWasmModuleIdGetMemoryPages(that: this, memory: memory);
@@ -221,10 +229,12 @@ class GrainWasmModuleId {
   MemoryTy getMemoryType({required Memory memory}) => RustLib.instance.api
       .crateApiGrainWasmModuleIdGetMemoryType(that: this, memory: memory);
 
-  WasmVal? getTable({required Table table, required int index}) => RustLib
-      .instance
-      .api
-      .crateApiGrainWasmModuleIdGetTable(that: this, table: table, index: index);
+  WasmVal? getTable({required Table table, required int index}) =>
+      RustLib.instance.api.crateApiGrainWasmModuleIdGetTable(
+        that: this,
+        table: table,
+        index: index,
+      );
 
   int getTableSize({required Table table}) => RustLib.instance.api
       .crateApiGrainWasmModuleIdGetTableSize(that: this, table: table);

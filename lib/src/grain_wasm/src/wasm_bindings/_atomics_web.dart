@@ -1,8 +1,6 @@
 // ignore_for_file: lines_longer_than_80_chars
 
 @JS()
-library atomics;
-
 import 'dart:js_interop';
 
 /// https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Atomics

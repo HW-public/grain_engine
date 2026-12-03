@@ -6,7 +6,8 @@ import 'dart:typed_data' show Uint8List;
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
     show WireSyncRust2DartDco, wireSyncRust2DartDcoIntoDart;
 import 'package:meta/meta.dart';
-import 'package:grain_engine/src/grain_wasm/src/logger.dart' show logWasiNoStartOrInitialize;
+import 'package:grain_engine/src/grain_wasm/src/logger.dart'
+    show logWasiNoStartOrInitialize;
 import 'package:grain_engine/src/grain_wasm/src/rust/api.dart' as api;
 import 'package:grain_engine/src/grain_wasm/src/rust/api.dart'
     show
@@ -149,7 +150,11 @@ WasmExternalKind _toImpExpKind(ExternalType kind) {
   );
 }
 
-WasmFunction _toWasmFunction(WFunc func, GrainWasmModuleId module, String? name) {
+WasmFunction _toWasmFunction(
+  WFunc func,
+  GrainWasmModuleId module,
+  String? name,
+) {
   final type = module.getFunctionType(func: func);
   final params = type.parameters;
 

@@ -1,21 +1,19 @@
 // ignore_for_file: public_member_api_docs, non_constant_identifier_names
 
-/// import { WASI, File, OpenFile, PreopenDirectory } from "@bjorn3/browser_wasi_shim";
-/// let args = ["bin", "arg1", "arg2"];
-/// let env = ["FOO=bar"];
-/// let fds = [
-///     new OpenFile(new File([])), // stdin
-///     new OpenFile(new File([])), // stdout
-///     new OpenFile(new File([])), // stderr
-///     new PreopenDirectory(".", {
-///         "example.c": new File(new TextEncoder("utf-8").encode(`#include "a"`)),
-///         "hello.rs": new File(new TextEncoder("utf-8").encode(`fn main() { println!("Hello World!"); }`)),
-///     }),
-/// ];
-/// let wasi = new WASI(args, env, fds);
+// import { WASI, File, OpenFile, PreopenDirectory } from "@bjorn3/browser_wasi_shim";
+// let args = ["bin", "arg1", "arg2"];
+// let env = ["FOO=bar"];
+// let fds = [
+//     new OpenFile(new File([])), // stdin
+//     new OpenFile(new File([])), // stdout
+//     new OpenFile(new File([])), // stderr
+//     new PreopenDirectory(".", {
+//         "example.c": new File(new TextEncoder("utf-8").encode(`#include "a"`)),
+//         "hello.rs": new File(new TextEncoder("utf-8").encode(`fn main() { println!("Hello World!"); }`)),
+//     }),
+// ];
+// let wasi = new WASI(args, env, fds);
 @JS('browser_wasi_shim')
-library browser_wasi_shim;
-
 import 'dart:async';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
@@ -64,7 +62,7 @@ extension type PreopenDirectory._(OpenDirectory _) implements OpenDirectory {
 
 @JS('WASI')
 extension type WASI._(JSObject _) implements JSObject {
-  /// Create a new WASI instance.
+  // Create a new WASI instance.
   external WASI(
     JSArray<JSString> args,
     // ["FOO=bar""]
@@ -101,7 +99,7 @@ extension type WASI._(JSObject _) implements JSObject {
 typedef IntOrBigInt = JSAny; // number | BigInt;
 
 class WasiStdio {
-  ///
+  //
   WasiStdio() {
     fd['fd_write'] = fd_write.toJS;
   }

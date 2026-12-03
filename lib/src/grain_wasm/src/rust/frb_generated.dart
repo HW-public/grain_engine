@@ -244,7 +244,9 @@ abstract class RustLibApi extends BaseApi {
     required TableArgs tableType,
   });
 
-  Future<void> crateApiGrainWasmModuleIdDispose({required GrainWasmModuleId that});
+  Future<void> crateApiGrainWasmModuleIdDispose({
+    required GrainWasmModuleId that,
+  });
 
   void crateApiGrainWasmModuleIdFillTable({
     required GrainWasmModuleId that,
@@ -417,7 +419,9 @@ abstract class RustLibApi extends BaseApi {
     required GrainWasmSharedMemory that,
   });
 
-  MemoryTy crateApiGrainWasmSharedMemoryTy({required GrainWasmSharedMemory that});
+  MemoryTy crateApiGrainWasmSharedMemoryTy({
+    required GrainWasmSharedMemory that,
+  });
 
   GrainWasmtimeFeatures crateApiGrainWasmtimeFeatures();
 
@@ -1121,7 +1125,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: () {
           var arg0 = cst_encode_box_autoadd_grain_wasm_module_id(that);
           var arg1 = cst_encode_i_64(delta);
-          return wire.wire__crate__api__grain_wasm_module_id_add_fuel(arg0, arg1);
+          return wire.wire__crate__api__grain_wasm_module_id_add_fuel(
+            arg0,
+            arg1,
+          );
         },
         codec: DcoCodec(
           decodeSuccessData: dco_decode_unit,
@@ -1152,12 +1159,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           var arg0 = cst_encode_box_autoadd_grain_wasm_module_id(that);
           var arg1 = cst_encode_RustOpaque_WFunc(func);
           var arg2 = cst_encode_list_wasm_val(args);
-          return wire.wire__crate__api__grain_wasm_module_id_call_function_handle(
-            port_,
-            arg0,
-            arg1,
-            arg2,
-          );
+          return wire
+              .wire__crate__api__grain_wasm_module_id_call_function_handle(
+                port_,
+                arg0,
+                arg1,
+                arg2,
+              );
         },
         codec: DcoCodec(
           decodeSuccessData: dco_decode_list_wasm_val,
@@ -1442,12 +1450,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  Future<void> crateApiGrainWasmModuleIdDispose({required GrainWasmModuleId that}) {
+  Future<void> crateApiGrainWasmModuleIdDispose({
+    required GrainWasmModuleId that,
+  }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           var arg0 = cst_encode_box_autoadd_grain_wasm_module_id(that);
-          return wire.wire__crate__api__grain_wasm_module_id_dispose(port_, arg0);
+          return wire.wire__crate__api__grain_wasm_module_id_dispose(
+            port_,
+            arg0,
+          );
         },
         codec: DcoCodec(
           decodeSuccessData: dco_decode_unit,
@@ -1515,7 +1528,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       SyncTask(
         callFfi: () {
           var arg0 = cst_encode_box_autoadd_grain_wasm_module_id(that);
-          return wire.wire__crate__api__grain_wasm_module_id_fuel_consumed(arg0);
+          return wire.wire__crate__api__grain_wasm_module_id_fuel_consumed(
+            arg0,
+          );
         },
         codec: DcoCodec(
           decodeSuccessData: dco_decode_opt_box_autoadd_i_64,
@@ -2452,7 +2467,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       SyncTask(
         callFfi: () {
           var arg0 = cst_encode_box_autoadd_grain_wasm_shared_memory(that);
-          return wire.wire__crate__api__grain_wasm_shared_memory_data_size(arg0);
+          return wire.wire__crate__api__grain_wasm_shared_memory_data_size(
+            arg0,
+          );
         },
         codec: DcoCodec(
           decodeSuccessData: dco_decode_i_64,
@@ -2481,7 +2498,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: () {
           var arg0 = cst_encode_box_autoadd_grain_wasm_shared_memory(that);
           var arg1 = cst_encode_i_64(delta);
-          return wire.wire__crate__api__grain_wasm_shared_memory_grow(arg0, arg1);
+          return wire.wire__crate__api__grain_wasm_shared_memory_grow(
+            arg0,
+            arg1,
+          );
         },
         codec: DcoCodec(
           decodeSuccessData: dco_decode_i_64,
@@ -2528,7 +2548,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  MemoryTy crateApiGrainWasmSharedMemoryTy({required GrainWasmSharedMemory that}) {
+  MemoryTy crateApiGrainWasmSharedMemoryTy({
+    required GrainWasmSharedMemory that,
+  }) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
@@ -2841,7 +2863,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  GrainWasmInstanceId dco_decode_box_autoadd_grain_wasm_instance_id(dynamic raw) {
+  GrainWasmInstanceId dco_decode_box_autoadd_grain_wasm_instance_id(
+    dynamic raw,
+  ) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_grain_wasm_instance_id(raw);
   }
@@ -4582,7 +4606,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  GrainWasmModuleId sse_decode_grain_wasm_module_id(SseDeserializer deserializer) {
+  GrainWasmModuleId sse_decode_grain_wasm_module_id(
+    SseDeserializer deserializer,
+  ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_field0 = sse_decode_u_32(deserializer);
     var var_field1 = sse_decode_RustOpaque_CallStack(deserializer);
