@@ -1,7 +1,7 @@
 # grain_engine 架构设计：采集底座 + 双执行面
 
 > 状态：**已定稿方向**（2026-12-07）。本文是「让任意影视站可解析」这一目标的
-> 唯一架构依据；`.omc/plans/engine-v1-redesign.md` 是它下游的 L0 加固计划。
+> 唯一架构依据；`docs/design/engine-v1-redesign.md` 是它下游的 L0 加固计划。
 > 实现进度见文末「迁移路径」。
 
 ---
@@ -44,7 +44,8 @@
    → 修复成本远低于「换一套选择器引擎」。
 2. `xpath_selector_html_parser` **不支持** CSS 选择器——它是纯 XPath
    （`ext.dart` 仅 `query`）。CSS 能力来自 `package:html` 的
-   `Element.querySelectorAll`。`docs/rule-source-design.md` 的相关论点需据此修正。
+   `Element.querySelectorAll`。`docs/rule-source-design.md` §5.2 **已修正**
+   （改为 `querySelectorAll` + 自研扩展语法 DSL，并附不支持/禁用列表）。
 
 ---
 
@@ -161,8 +162,8 @@ grain_log(level, ptr, len)                                         // 不变
 | L5 | 强 JS 渲染 / 验证码 / 浏览器指纹 | 当前无解（留 WebView 逃生舱） | — | — |
 
 「所有影视网站」在工程上不成立；成立的是「L1–L4 覆盖采集站生态」。
-MacCMS 系占比必须用**站点抽样统计**确定，不得拍脑袋——现有
-`rule-source-design.md` 的 8:2 属于无样本外推，待修正。
+MacCMS 系占比必须用**站点抽样统计**确定，不得拍脑袋——`rule-source-design.md`
+的 8:2 已**修正为「仅 2 站验证可规则化，占比待抽样统计」**。
 
 ---
 

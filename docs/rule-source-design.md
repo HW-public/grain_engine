@@ -16,8 +16,8 @@
 | 能否热更新 | 要重新编译签名 | 改 JSON 即可 |
 | 沙箱隔离 | ✅ VM 级 | ❌ 宿主 Dart 内执行 |
 
-影视站的现实分布决定了这个取舍值得做——**绝大多数是 MacCMS 系**，结构高度同质，
-用代码写纯属重复劳动。
+影视站生态中 MacCMS 系占比可能很高（**待站点抽样统计验证**）；若该占比成立，
+这个取舍就值得做——MacCMS 系结构高度同质，用代码写纯属重复劳动。
 
 ---
 
@@ -32,7 +32,8 @@
 | L3 | 多线路 / 分享页 | vdm8 的 `player_aaaa.url` 返回 `/share/xxx` | **规则 + `fallback` 段** |
 | L4 | 加密 / 签名 / 反爬 / JS 动态 | B 站 WBI、dushe3（cdndefend PoW） | **只能 WASM 插件** |
 
-**覆盖比例估算：约 8 : 2（规则 : WASM）**，比最初估的 7:3 更乐观。
+**覆盖比例**：目前仅在 **2 个站点**（360zy、vdm8）上**验证了可规则化**；
+生态整体的「规则 : WASM」占比**尚无统计来源，需做站点抽样统计**，不由此 2 站外推。
 
 ---
 
@@ -107,8 +108,13 @@ vdm8 的 `player_aaaa.url` 实测返回：
 https://vip.ffzy-plays.com/share/f1b6f153dc4b424cced46506abffd2b1
 ```
 
-**不是 m3u8 直链，是分享页。** 现有 TS 插件的对策是「换 sid 1..8 依次重试，
-取第一个 `.m3u8`/`.mp4`」。这是**控制流**，规则默认表达不了。
+**不是 m3u8 直链，是分享页。** 现有 TS 插件
+（`grain_plugins/plugins/vdm8/ts/index.ts`，manifest `vdm8.com v1.0.1`）的对策是
+「换 sid 1..8 依次重试，取第一个 `.m3u8`/`.mp4`」。这是**控制流**，规则默认表达不了。
+
+> 注意：该站**已有可用的 TS 插件**。规则版若要与插件达到同等效果，必须具备
+> `fallback` 段（见 §5.3）；没有 `fallback` 的规则版只能覆盖到「直链站」，
+> 对该站**不具备替代能力**。这也是判断规则引擎是否「够用」的实测基准。
 
 要覆盖它，规则 schema 必须加 `fallback` 段（见 §5.3）。**加上之后就是规则引擎的上限**——
 再多逻辑就该写插件了。
@@ -137,6 +143,21 @@ https://vip.ffzy-plays.com/share/f1b6f153dc4b424cced46506abffd2b1
 **为什么这样设计**：`grain_video` 的 `plugin_manager` 只需要改装载那一处，
 `callLatest/callSearch/callDetail/callWatch` 的调用方零改动。
 
+### 4.1 执行位置：规则解释与 HTML 解析一律在 Engine Worker Isolate
+
+这是本设计最关键的架构决策，且已由 `docs/architecture.md` **D2** 拍板：
+
+- **Engine Worker Isolate**：`RuleSourceProvider` 的全部工作——DSL 解释、请求结果
+  的 HTML 解析、`querySelectorAll`、正则、JSONPath、`fallback` 循环——都在此执行。
+- **主 isolate**：只负责协调与收发结果，**不执行规则解释，也不做 HTML 解析**。
+- **原因**：Dart 的 `RegExp` 无法从内部中断，而「杀 isolate」可以硬超时；
+  HTML 解析与大页面处理同理。规则源没有 WASM 沙箱，Worker 隔离就是它唯一的
+  硬熔断手段（S2 实测：`Isolate.kill(immediate)` 可实现 200 ms 级硬超时）。
+
+**推论**：§4 架构图中的「宿主 Dart（html + xpath 依赖）」指的就是 Worker isolate，
+而非主 isolate；§6 的资源闸（体积上限、正则约束）由 Worker 侧执行并在超时时被整体 kill。
+交叉引用：`docs/architecture.md` D2「所有 CPU 重活进专门的 Engine Worker Isolate」。
+
 ---
 
 ## 5. 规则 schema 草案（schema: 1）
@@ -154,7 +175,7 @@ https://vip.ffzy-plays.com/share/f1b6f153dc4b424cced46506abffd2b1
   "nsfw": false,
 
   "permissions": {
-    // scheme://host:port 三元组（与 WASM 插件同一套权限模型）
+    // 与引擎 v1 规划的三元组权限同一套语义（当前未实现，见 §6）
     "net": ["https://www.vdm8.com:443", "https://*.ffzy-plays.com:443"]
   },
 
@@ -215,17 +236,39 @@ https://vip.ffzy-plays.com/share/f1b6f153dc4b424cced46506abffd2b1
 ### 5.2 选择器语法
 
 ```
-selector            CSS 选择器（复用 xpath_selector_html_parser 的转换能力）
+selector            CSS 选择器（由 package:html 的 Element.querySelectorAll 执行）
 selector@attr       取属性
 selector@text       取文本（默认行为）
 self                当前节点本身（用于 episodes 内的相对引用）
 self@href
 a || b              fallback：a 取不到非空值时试 b
-selector:first     取第一个（缺省即第一个）
 ```
 
-**为什么不直接暴露 XPath**：CSS 选择器对非程序员友好得多，
-而 `xpath_selector_html_parser` 已经能做 CSS→XPath 的转换。
+**取第一个**：不是 CSS 语法。「取第一个」是**字段层选项**（如 `first: true` 或
+「取第 N 项」用数组索引 / `limit/skip`），由 DSL 解析层对结果数组取下标，
+**不要写 `:first` / `:first-child`**（理由见下方禁用表）。
+
+**执行链路**：CSS 匹配本身**直接调用 `package:html` 的 `Element.querySelectorAll`**。
+不存在任何「CSS→XPath 转换」——`xpath_selector_html_parser` 是纯 XPath 库
+（`lib/src/ext.dart` 仅暴露 `query`），在规则引擎里**不参与选择器解析**。
+
+上表中 `@attr`、`||`、`self`、`{n}` 模板这些**扩展语法，`package:html` 并不认识**，
+需要一个**自研的 DSL 解析层**：把形如 `a.tcl-img@title || h1 span` 的字符串拆成
+「选择器 + 取值动作 + 回退链 + 属性/文本模式」，再逐个调用 `querySelectorAll`。
+这部分**约 200~400 行代码 + 单元测试**，是 M2/M3 排期中必须计入的实打实工作量，
+不能当作「库自带能力」省略。
+
+**不支持 / 禁用（装载时静态拒绝，给明确错误）**：
+
+| 语法 | 状态 | 原因 |
+|---|---|---|
+| `:has(...)` | ❌ 禁用 | `package:html` 抛 `UnimplementedError` |
+| `:nth-of-type(n)` | ❌ 禁用 | 同上 |
+| `:nth-child(...)` | ⚠️ 不暴露 | 实测有 bug（`(1)` 返回 2 个；`(odd)` 静默返回 0），不可信 |
+| `:first-child` / `:last-child` | ⚠️ 谨慎 | 可用但语义脆弱；「取第一个」请用显式字段选项 |
+
+需要「第 N 项」时，**不要依赖 CSS 序号**，改用字段层的数组索引或 `limit/skip`。
+以上约束的实测依据见 `docs/architecture.md` §7 S3。
 
 ### 5.3 `fallback` 段（L3 覆盖）
 
@@ -274,7 +317,7 @@ L1 站点的规则可以短到：
 
 | 风险 | 防护 |
 |---|---|
-| SSRF：请求任意地址 | 沿用 WASM 插件的 `permissions.net` 三元组（scheme+host+port），默认拒绝私有网段与 `localhost` |
+| SSRF：请求任意地址 | 与引擎 v1 规划的 `permissions` 三元组权限（scheme+host+port）**同一套语义**；**当前尚未实现**，见 `docs/design/engine-v1-redesign.md` 决策 E。落地前只有 `allowedHosts`（`lib/src/host_runtime.dart:72`）：null 不限制、**仅匹配 host**、不校验 scheme/port、**不拒私有网段** |
 | 正则灾难性回溯（`(.*)*`） | ① 装载时静态检查嵌套量词；② 匹配输入长度上限 |
 | 超大页面解析吃内存 | 页面体积上限（建议 2 MB），超出直接报错 |
 | 无限跳转 | `fallback.range` 上限硬编码 |
@@ -321,7 +364,7 @@ App 侧 `SourceProvider` 工厂按 `kind` 分派。
 | U2 | 正则静态检查的判定规则未设计 | `(a+)+` 这类可静态识别，但 `(a|a)*` 等需要更多规则 |
 | U3 | 规则版本兼容策略：schema 演进时旧规则怎么办 | 建议与 ABI 一样加 `schema` 字段 + 主版本校验 |
 | U4 | 规则的热更新：App 已装载时如何替换 | 需要 `SourceProvider.reload()` 语义 |
-| U5 | 与引擎 v1 的交叉点：`permissions` 校验应共用同一实现 | 引擎 v1 计划见 `.omc/plans/engine-v1-redesign.md` |
+| U5 | 与引擎 v1 的交叉点：`permissions` 校验应共用同一实现 | 引擎 v1 计划（`docs/design/engine-v1-redesign.md`） |
 
 ---
 
@@ -333,4 +376,5 @@ App 侧 `SourceProvider` 工厂按 `kind` 分派。
 4. **加 `fallback` 段** —— 验证 L3
 5. 接入 `build_dist.sh` 与 manifest
 
-前两步做完就能确认「规则能覆盖 80%」这个判断是否成立。
+前两步做完，即可在**已验证的 2 个站点**上确认 L1 假设成立；
+「规则能覆盖多大比例」仍需**站点抽样统计**，不以此 2 站外推。

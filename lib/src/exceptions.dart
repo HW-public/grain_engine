@@ -1,10 +1,10 @@
 import 'dart:convert';
 
-/// grain_engine 类型化异常体系（ABI v0.1）。
+/// grain_engine 类型化异常体系（ABI v0.2）。
 ///
 /// 错误信封（guest last_error / 宿主能力层响应）：
-/// `{"code":"plugin|http|abi|fuel|timeout","message":"...","detail"?:"...",
-/// "httpStatus"?:int}`
+/// `{"code":"plugin|http|abi|fuel|permission|timeout","message":"...",
+/// "detail"?:"...","httpStatus"?:int}`
 /// pump 解析信封并抛出对应子类；缺失/未知 code 的旧式信封（v0 形状
 /// `{"error":"..."}`）回退为 [PluginException] 兼容旧行为。
 
@@ -15,7 +15,7 @@ class GrainException implements Exception {
   /// 插件名（宿主侧实例名）。
   final String pluginName;
 
-  /// 错误码：`plugin` / `http` / `abi` / `fuel` / `timeout`。
+  /// 错误码：`plugin` / `http` / `abi` / `fuel` / `permission` / `timeout`。
   final String code;
 
   /// 人类可读的错误消息。
@@ -56,11 +56,17 @@ class AbiError extends GrainException {
     : super(pluginName, 'abi', message);
 }
 
-/// 沙箱/资源错误（code = `fuel`）：fuel 耗尽、trap、结果表打满、
-/// 主机白名单拒绝。`fuel` 是「沙箱资源」类的信封判别码。
+/// 沙箱/资源错误（code = `fuel`）：fuel 耗尽、宿主结果表打满。
+/// trap 由宿主侧包装成本类抛出，不走信封。
 class SandboxError extends GrainException {
   SandboxError(String pluginName, String message, {super.detail})
     : super(pluginName, 'fuel', message);
+}
+
+/// 能力权限拒绝（code = `permission`）：主机白名单/权限三元组拒绝。
+class PermissionError extends GrainException {
+  PermissionError(String pluginName, String message, {super.detail})
+    : super(pluginName, 'permission', message);
 }
 
 /// 宿主泵超时（code = `timeout`）：pump 在超时预算内未完成。
@@ -115,6 +121,8 @@ Exception grainExceptionFromEnvelope(String pluginName, String envelopeJson) {
           return AbiError(pluginName, message, detail: detail);
         case 'fuel':
           return SandboxError(pluginName, message, detail: detail);
+        case 'permission':
+          return PermissionError(pluginName, message, detail: detail);
         case 'timeout':
           return TimeoutError(pluginName, message, detail: detail);
         default:

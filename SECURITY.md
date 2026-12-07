@@ -24,7 +24,7 @@
 
 ### 已知边界（非安全目标内）
 
-- **ABI v0 阶段**：协议尚处 v0（见 `docs/abi.md`），v1 前可能调整； ABI 本身
+- **ABI v0.2 阶段**：协议尚处 v0.2（见 `docs/abi.md`），v1 前可能调整； ABI 本身
   的兼容性设计缺陷在冻结期后统一处理。
 - **fuel 非完备资源限制**：fuel 机制用于掐死死循环（有限指令预算），但它不是
   完备的内存/CPU/带宽配额系统；恶意插件仍可能通过合法 import（如 HTTP）消耗
@@ -54,7 +54,7 @@ days**, and will share a fix plan and timeline once the issue is confirmed.
 **No public PoC:** Please do not disclose reproduction steps until a fix has been
 released, so users on older versions are not left exposed.
 
-**Known boundaries (not security goals):** the ABI is at **v0** and may still change
+**Known boundaries (not security goals):** the ABI is at **v0.2** and may still change
 before v1; **fuel-based termination is not a complete resource quota** (it bounds
 instructions, not memory/bandwidth consumed through legitimate imports such as HTTP);
 capability exposure depends on the embedding host. For vulnerabilities in the

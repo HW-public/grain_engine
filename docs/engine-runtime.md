@@ -53,7 +53,7 @@ THIRD_PARTY_LICENSE.txt        # 第三方运行时许可（MIT 全文）
 ## 3. 运行时加载机制
 
 运行时**没有懒初始化**：首次使用前必须完成 `GrainWasmLibrary.setUp()`，
-由 `lib/src/native_bootstrap.dart` 在 `ensureBundledWasmRunNative()` 中统一完成。
+由 `lib/src/native_bootstrap.dart` 在 `ensureBundledGrainWasmNative()` 中统一完成。
 
 | 平台 | 加载方式 |
 |---|---|

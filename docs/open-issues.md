@@ -31,7 +31,7 @@
   null 不限制、只匹配 host、无 scheme/port、不拒私有网段。
   `permissions` 三元组是 v1 计划里的**未实现项**。
 - **改**：写成「与引擎 v1 的三元组权限同一套语义（当前未实现，见
-  `.omc/plans/engine-v1-redesign.md` 决策 E）」。
+  `docs/design/engine-v1-redesign.md` 决策 E）」。
 
 ### 4. 同上文档缺少最关键的架构决策：规则无沙箱
 
@@ -156,8 +156,8 @@
 
 ### 20. `docs/rule-source-design.md` 引用会被 ignore 的路径
 
-- **位置**：`:324` 指向 `.omc/plans/engine-v1-redesign.md`，而 `.gitignore` 已加 `.omc/`。
-- **改**：把 v1 计划移入 `docs/design/`，或在此处改为「内部计划（不随仓库分发）」。
+- **位置**：`:324` 原指向 `.omc/plans/engine-v1-redesign.md`（该路径被 `.gitignore` 忽略、从未跟踪）。
+- **已改**：v1 计划移入 `docs/design/engine-v1-redesign.md`，所有引用改为新路径。
 
 ---
 
@@ -169,10 +169,11 @@
   `E:\Flutter\FlutterProject\grain_plugins\...\plugin_dushe3.wasm`。
 - **改**：改为环境变量必填（缺失即 skip），或把夹具放进本仓库 test fixtures。
 
-### 22. 已提交的 `.omc/plans/` 与本仓库 `.gitignore` 冲突
+### 22. `.omc/` 与 `.gitignore`（已修正前提）
 
-- `.omc/` 已被 ignore，但文件已存在工作区；确认它是「本地草稿」还是「设计依据」，
-  后者应移入 `docs/`。
+- **事实更正**：`.omc/plans/` **从未被 git 跟踪**（`git ls-files .omc` 为空）；原文
+  「已提交」是错误的。该计划是设计依据，已移入 `docs/design/engine-v1-redesign.md`。
+- `.omc/` 继续作为本地运行状态目录（handoffs/notepads/state），保持 ignore。
 
 ### 23. `example/spikes` 未纳入 CI
 

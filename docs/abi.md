@@ -23,7 +23,7 @@
 | `detail(url_ptr) -> handle` | **v0.2 可选导出**；url 同上；结果 JSON 契约见下节。插件未实现时宿主 `callDetail` 抛 `AbiError` |
 | `watch(url_ptr) -> handle` | **v0.2 可选导出**；url 同上；结果 JSON 契约见下节。插件未实现时宿主 `callWatch` 抛 `AbiError` |
 | `take_result(handle) -> ptr` | 0 = 未完成或出错（**宿主应查 `last_error()` 区分**）；非 0 = NUL 结尾 JSON 指针，读完 `free_result(ptr)` |
-| `last_error() -> ptr` | NUL 结尾**错误信封** `{"code":"plugin\|http\|abi\|fuel\|timeout","message","detail"?,"httpStatus"?}`；无错误返回 0；读后所有权归宿主（free_result 释放） |
+| `last_error() -> ptr` | NUL 结尾**错误信封** `{"code":"plugin\|http\|abi\|fuel\|permission\|timeout","message","detail"?,"httpStatus"?}`；无错误返回 0；读后所有权归宿主（free_result 释放） |
 | `free_result(ptr)` | 释放结果/错误/元数据指针（task 结果同时移除 task；每个指针只调一次） |
 | `memory` | 线性内存导出 |
 
@@ -89,10 +89,13 @@ http 响应的 `headers` 必须含原始 `Date` 头——wasm 内无时钟，插
 | `plugin` | 插件自身逻辑/业务错误（guest `Error::msg`） | `PluginLogicError` |
 | `http` | 宿主能力层失败（网络、源站非 2xx 语义）；`httpStatus` 带上源站状态码 | `CapabilityError(httpStatus)` |
 | `abi` | 协议违例：缺导出、import 形状不符、非法请求、结果缓冲耗尽 | `AbiError` |
-| `fuel` | 沙箱/资源：fuel 耗尽、trap、宿主结果表打满、主机白名单拒绝 | `SandboxError` |
+| `fuel` | 沙箱/资源：fuel 耗尽、宿主结果表打满 | `SandboxError` |
+| `permission` | 能力权限拒绝：主机白名单/权限三元组不匹配（`host not allowed`） | `PermissionError` |
 | `timeout` | 宿主泵超时（pump 默认预算 30s，`callLatest/callSearch/callDetail/callWatch(timeout:)`） | `TimeoutError` |
 
 - guest PDK `Error` 带 `code` 字段；`last_error()` 输出本信封。
+- **trap 不走信封**：guest panic / `unreachable` / fuel 耗尽导致的 wasm trap
+  由宿主执行层捕获后包装为 `SandboxError`，原始 trap 文本进 `detail`。
 - 宿主能力层（`_runHttp` 等）失败时把带 code 的信封透传给插件，PDK
   `parse_host_response` 归一化保留 code。
 - 宿主 pump 解析信封按上表类型化抛出；**旧式 v0 信封 `{"error":"..."}`

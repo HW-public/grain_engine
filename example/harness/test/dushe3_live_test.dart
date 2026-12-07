@@ -7,9 +7,11 @@
 //      Dart 下会跑几十秒到几分钟；仅在未提供 cookie 时启用）
 //
 // 运行：
-//   /d/Flutter/flutter_windows_3.50.1-stable/bin/flutter test test/dushe3_live_test.dart
+//   DUSHE3_WASM=/path/to/plugin_dushe3.wasm RUN_LIVE_DUSHE3=1 \
+//     /d/Flutter/flutter_windows_3.50.1-stable/bin/flutter test test/dushe3_live_test.dart
 //
-// 未设置 RUN_LIVE_DUSHE3=1 时全部 skip，避免离线环境误报失败。
+// DUSHE3_WASM 指向插件产物（本仓库不附带该夹具），未设置时全部 skip。
+// 未设置 RUN_LIVE_DUSHE3=1 时，访问真实站点的用例一并 skip，避免离线环境误报失败。
 
 import 'dart:convert';
 import 'dart:io';
@@ -20,16 +22,23 @@ import 'package:grain_engine/grain_engine.dart';
 const _base = 'https://www.dushe3.app';
 final _live = Platform.environment['RUN_LIVE_DUSHE3'] == '1';
 
-/// 插件产物路径：可用 DUSHE3_WASM 覆盖。
-String get _wasmPath =>
-    Platform.environment['DUSHE3_WASM'] ??
-    r'E:\Flutter\FlutterProject\grain_plugins\target\wasm32-unknown-unknown\release\plugin_dushe3.wasm';
+/// 插件产物路径：必须由 DUSHE3_WASM 提供（本仓库不含该夹具）。
+String? get _wasmPath => Platform.environment['DUSHE3_WASM'];
+
+/// 缺少 WASM 夹具或未开网络开关时，跳过对应用例。
+String? get _wasmSkip => _wasmPath == null
+    ? 'set DUSHE3_WASM=/path/to/plugin_dushe3.wasm to run'
+    : null;
+
+/// 访问真实站点的用例还要求 RUN_LIVE_DUSHE3=1。
+String? get _skipReason =>
+    _wasmSkip ?? (!_live ? 'set RUN_LIVE_DUSHE3=1 to hit the real site' : null);
 
 String get _cookie => Platform.environment['DUSHE3_COOKIE'] ?? '';
 
 void main() {
   test('dushe3 plugin loads and exposes metadata', () async {
-    final plugin = await GrainPlugin.instantiate(_wasmPath);
+    final plugin = await GrainPlugin.instantiate(_wasmPath!);
     addTearDown(plugin.dispose);
     expect(plugin.metadata, contains('dushe3.app'));
     expect(plugin.export('detail'), isNotNull);
@@ -37,15 +46,16 @@ void main() {
     // set_cookie 是插件私有导出，不在 GrainPlugin 的白名单里
     // （host_runtime.dart 的固定 export 列表），需要从 instance 直取。
     expect(plugin.instance.getFunction('set_cookie'), isNotNull);
-  });
+  }, skip: _wasmSkip);
 
   test('set_cookie accepts a full Cookie header', () async {
-    final plugin = await GrainPlugin.instantiate(_wasmPath);
+    final plugin = await GrainPlugin.instantiate(_wasmPath!);
     addTearDown(plugin.dispose);
     final fn = plugin.instance.getFunction('set_cookie')!;
     final value = 'cdndefend_js_cookie=DEADBEEF; other=1';
     final bytes = utf8.encode(value);
-    final ptr = (plugin.export('alloc')!([bytes.length + 1]).first as num).toInt();
+    final ptr = (plugin.export('alloc')!([bytes.length + 1]).first as num)
+        .toInt();
     expect(ptr, greaterThan(0));
     plugin.memory.view.setRange(ptr, ptr + bytes.length, bytes);
     plugin.memory.view[ptr + bytes.length] = 0;
@@ -54,13 +64,13 @@ void main() {
     expect(_readCstr(plugin, out), contains('"ok":true'));
     plugin.export('free_result')!([out]);
     plugin.export('dealloc')!([ptr, bytes.length + 1]);
-  });
+  }, skip: _wasmSkip);
 
-  group('live site', () {
+  group('live site', skip: _skipReason, () {
     late GrainPlugin plugin;
 
     setUpAll(() async {
-      plugin = await GrainPlugin.instantiate(_wasmPath);
+      plugin = await GrainPlugin.instantiate(_wasmPath!);
       if (_cookie.isNotEmpty) {
         _setCookie(plugin, _cookie);
       }
@@ -71,7 +81,10 @@ void main() {
     test(
       'latest returns items',
       () async {
-        final json = await plugin.callLatest(1, timeout: const Duration(seconds: 60));
+        final json = await plugin.callLatest(
+          1,
+          timeout: const Duration(seconds: 60),
+        );
         final items = jsonDecode(json) as List;
         expect(items, isNotEmpty, reason: json);
         final first = items.first as Map;
@@ -81,20 +94,25 @@ void main() {
         // ignore: avoid_print
         print('[latest] ${items.length} items, first=${first['title']}');
       },
-      skip: !_live ? 'set RUN_LIVE_DUSHE3=1 to hit the real site' : null,
+      skip: _skipReason,
       timeout: const Timeout(Duration(minutes: 2)),
     );
 
     test(
       'search goes through token then returns items',
       () async {
-        final json = await plugin.callSearch('斗罗', timeout: const Duration(seconds: 60));
+        final json = await plugin.callSearch(
+          '斗罗',
+          timeout: const Duration(seconds: 60),
+        );
         final items = jsonDecode(json) as List;
         expect(items, isNotEmpty, reason: json);
         // ignore: avoid_print
-        print('[search] ${items.length} items, first=${(items.first as Map)['title']}');
+        print(
+          '[search] ${items.length} items, first=${(items.first as Map)['title']}',
+        );
       },
-      skip: !_live ? 'set RUN_LIVE_DUSHE3=1 to hit the real site' : null,
+      skip: _skipReason,
       timeout: const Timeout(Duration(minutes: 2)),
     );
 
@@ -113,10 +131,12 @@ void main() {
         expect(eps, isNotEmpty, reason: json);
         expect((eps.first as Map)['url'], contains('/play/'));
         // ignore: avoid_print
-        print('[detail] title=${d['title']} episodes=${eps.length} '
-            'first=${(eps.first as Map)['title']}');
+        print(
+          '[detail] title=${d['title']} episodes=${eps.length} '
+          'first=${(eps.first as Map)['title']}',
+        );
       },
-      skip: !_live ? 'set RUN_LIVE_DUSHE3=1 to hit the real site' : null,
+      skip: _skipReason,
       timeout: const Timeout(Duration(minutes: 3)),
     );
 
@@ -135,7 +155,7 @@ void main() {
         // ignore: avoid_print
         print('[detail big] title=${d['title']} episodes=${eps.length}');
       },
-      skip: !_live ? 'set RUN_LIVE_DUSHE3=1 to hit the real site' : null,
+      skip: _skipReason,
       timeout: const Timeout(Duration(minutes: 3)),
     );
 
@@ -148,7 +168,10 @@ void main() {
         );
         final eps = (jsonDecode(detailJson) as Map)['episodes'] as List;
         final url = (eps.first as Map)['url'] as String;
-        final json = await plugin.callWatch(url, timeout: const Duration(seconds: 120));
+        final json = await plugin.callWatch(
+          url,
+          timeout: const Duration(seconds: 120),
+        );
         final w = jsonDecode(json) as Map;
         final direct = w['url'] as String;
         expect(direct, isNotEmpty);
@@ -160,7 +183,7 @@ void main() {
         // ignore: avoid_print
         print('[watch] ${direct.substring(0, direct.length.clamp(0, 100))}');
       },
-      skip: !_live ? 'set RUN_LIVE_DUSHE3=1 to hit the real site' : null,
+      skip: _skipReason,
       timeout: const Timeout(Duration(minutes: 4)),
     );
   });
@@ -168,7 +191,7 @@ void main() {
   test(
     'missing cookie yields a clear plugin error',
     () async {
-      final noCookie = await GrainPlugin.instantiate(_wasmPath);
+      final noCookie = await GrainPlugin.instantiate(_wasmPath!);
       addTearDown(noCookie.dispose);
       _setCookie(noCookie, ''); // 清除
       try {
@@ -183,14 +206,15 @@ void main() {
         print('[no-cookie] ${e.code}: ${e.message}');
       }
     },
-    skip: !_live ? 'set RUN_LIVE_DUSHE3=1 to hit the real site' : null,
+    skip: _skipReason,
     timeout: const Timeout(Duration(minutes: 2)),
   );
 }
 
 void _setCookie(GrainPlugin plugin, String value) {
   final bytes = utf8.encode(value);
-  final ptr = (plugin.export('alloc')!([bytes.length + 1]).first as num).toInt();
+  final ptr = (plugin.export('alloc')!([bytes.length + 1]).first as num)
+      .toInt();
   plugin.memory.view.setRange(ptr, ptr + bytes.length, bytes);
   plugin.memory.view[ptr + bytes.length] = 0;
   final fn = plugin.instance.getFunction('set_cookie')!;

@@ -1,4 +1,4 @@
-//! grain-pdk：grain 插件 ABI v0.1 的 WASM guest 端 PDK。
+//! grain-pdk：grain 插件 ABI v0.2 的 WASM guest 端 PDK。
 //!
 //! # 异步模型（与宿主约定，见仓库根 docs/abi.md）
 //! wasm import 是同步闭包，guest 调用栈无法挂起，因此：
@@ -16,7 +16,7 @@
 //!    - Ready(Err) → 置 last_error 并返回 0；宿主看到 take_result==0 时
 //!      应查 `last_error()` 区分「未完成」与「出错」。
 //!
-//! # 字符串协议（ABI v0 最终版）
+//! # 字符串协议（ABI v0.2）
 //! 出参全部是 NUL 结尾 UTF-8 缓冲：`[bytes...][0x00]`。
 //! 入参（宿主写入）：`alloc(len)` 拿内存，写裸字节 + NUL，传 ptr
 //! （如 `search(kw_ptr)`；带 len 的 import 如 `grain_log(ptr,len)` 例外）。
@@ -36,7 +36,7 @@ use std::task::{Context, Poll, RawWaker, RawWakerVTable, Waker};
 
 pub type Result<T> = std::result::Result<T, Error>;
 
-/// 插件错误（ABI v0.1 错误信封的 guest 侧载体）。
+/// 插件错误（ABI v0.2 错误信封的 guest 侧载体）。
 ///
 /// [code] 是信封判别码（`plugin`/`http`/`abi`/`fuel`/`timeout`），宿主
 /// pump 据类型化抛出；宿主能力层透传的错误信封（带 code）经
@@ -88,6 +88,61 @@ impl From<&str> for Error {
 impl From<serde_json::Error> for Error {
     fn from(e: serde_json::Error) -> Error {
         Error::msg(format!("json: {}", e))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 插件错误转换（#[plugin_fn] 生成代码用）
+// ---------------------------------------------------------------------------
+
+/// 把插件 fn 的错误类型转成 ABI 错误信封。
+///
+/// 由 `#[plugin_fn]` 生成代码以方法语法 `e.into_plugin_error()` 调用。Rust
+/// 无特化，这里靠方法解析顺序做定向转换：`Error` 按值先命中专用 impl，
+/// `code` 原样穿透（`http`/`timeout`/`abi` 等）；其余 `Display` 错误只能
+/// 经自动引用命中 `&T` 兜底 impl，压成 `plugin`。
+pub trait IntoPluginError {
+    fn into_plugin_error(self) -> Error;
+}
+
+impl IntoPluginError for Error {
+    fn into_plugin_error(self) -> Error {
+        self
+    }
+}
+
+impl<T: std::fmt::Display + ?Sized> IntoPluginError for &T {
+    fn into_plugin_error(self) -> Error {
+        Error::msg(std::string::ToString::to_string(self))
+    }
+}
+
+#[cfg(test)]
+mod error_conversion_tests {
+    use super::{Error, IntoPluginError};
+
+    #[test]
+    fn coded_error_keeps_its_code() {
+        let e = Error::with_code("http", "upstream 403");
+        let converted = e.into_plugin_error();
+        assert_eq!(converted.code, "http");
+        assert_eq!(converted.message, "upstream 403");
+    }
+
+    #[test]
+    fn other_display_errors_become_plugin_code() {
+        let converted = String::from("plain failure").into_plugin_error();
+        assert_eq!(converted.code, "plugin");
+        assert_eq!(converted.message, "plain failure");
+    }
+
+    #[test]
+    fn reference_display_errors_use_fallback_impl() {
+        // 证明 `&T` 兜底 impl 可被方法解析选中（宏生成代码的自动引用路径）。
+        let owned = String::from("plain failure");
+        let converted = (&owned).into_plugin_error();
+        assert_eq!(converted.code, "plugin");
+        assert_eq!(converted.message, "plain failure");
     }
 }
 
@@ -322,7 +377,7 @@ thread_local! {
     static LAST_ERROR: Cell<i32> = const { Cell::new(0) };
 }
 
-/// 置 last_error 为 ABI v0.1 错误信封 {"code":...,"message":...}。
+/// 置 last_error 为 ABI v0.2 错误信封 {"code":...,"message":...}。
 fn set_last_error(e: &Error) {
     let json = format!(
         "{{\"code\":{},\"message\":{}}}",
@@ -339,7 +394,7 @@ fn set_last_error(e: &Error) {
     });
 }
 
-/// ABI 导出：取最近错误描述 JSON（ABI v0.1 错误信封）。无错误返回 0。
+/// ABI 导出：取最近错误描述 JSON（ABI v0.2 错误信封）。无错误返回 0。
 /// 返回后槽位清零，缓冲所有权归宿主（宿主 dealloc(ptr, 4+len)）。
 #[no_mangle]
 pub extern "C" fn last_error() -> i32 {

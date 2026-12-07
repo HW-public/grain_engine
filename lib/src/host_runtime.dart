@@ -12,7 +12,7 @@ import 'wasm_binary.dart';
 import 'exceptions.dart';
 import 'native_bootstrap.dart';
 
-/// ABI v0.1 — 权威文档为 `docs/abi.md`（v0 差异见文档「v0 → v0.1」节）。
+/// ABI v0.2 — 权威文档为 `docs/abi.md`（v0 差异见文档「v0 → v0.1」节）。
 ///
 /// 字符串 ABI：guest 分配「NUL 结尾」UTF-8 缓冲区，宿主读后按 strlen 解码；
 /// 宿主写完也必须显式写 NUL（复用的 ABI 堆块不保证零填充）。
@@ -335,13 +335,16 @@ class GrainPlugin {
     }
   }
 
-  /// 包装 guest 导出调用：trap（含 fuel 耗尽）记录进日志环后原样抛出。
+  /// 包装 guest 导出调用：trap（含 fuel 耗尽）记录进日志环后**包装成**
+  /// [SandboxError] 抛出（`docs/abi.md`：trap 不走错误信封，由宿主侧包装）。
+  /// 已是 [GrainException] 的异常原样透传，避免二次包装。
   R _guard<R>(String what, R Function() call) {
     try {
       return call();
     } catch (e) {
       _record(3, 'guest trap on $what', error: e);
-      rethrow;
+      if (e is GrainException) rethrow;
+      throw SandboxError(name, 'guest trap: $what', detail: e.toString());
     }
   }
 
@@ -383,6 +386,15 @@ class GrainPlugin {
     }
     final bytes = utf8.encode(arg);
     final ptr = (_functions['alloc']!([bytes.length + 1]).first as num).toInt();
+    if (ptr <= 0) {
+      // guest 堆耗尽（alloc 约定失败返回 0）：继续 setRange 会写到 wasm
+      // 内存偏移 0，静默破坏 guest 状态。
+      throw AbiError(
+        name,
+        'guest alloc failed (temporary buffer)',
+        detail: 'requested ${bytes.length + 1} bytes',
+      );
+    }
     int handle;
     try {
       memory.view.setRange(ptr, ptr + bytes.length, bytes);
@@ -414,7 +426,7 @@ class GrainPlugin {
   /// async progress on the Dart event loop) and retry.
   ///
   /// [timeout] 为总预算（默认 30s）：每次 await 宿主 Future 只等到剩余
-  /// 预算，烧完抛 [TimeoutError]。错误信封（ABI v0.1）解析为类型化异常。
+  /// 预算，烧完抛 [TimeoutError]。错误信封（ABI v0.2）解析为类型化异常。
   Future<String> pump(int guestHandle, {Duration? timeout}) async {
     final budget = timeout ?? const Duration(seconds: 30);
     final sw = Stopwatch()..start();
@@ -529,13 +541,13 @@ class GrainPlugin {
     try {
       final req = jsonDecode(reqJson) as Map<String, dynamic>;
       final url = req['url'] as String;
-      // SSRF 边界：白名单非空时仅允许清单内主机（沙箱策略 → SandboxError）。
+      // SSRF 边界：白名单非空时仅允许清单内主机（权限拒绝 → PermissionError）。
       final hosts = allowedHosts;
       if (hosts != null && !hosts.contains(Uri.parse(url).host)) {
         _record(2, 'host not allowed: ${Uri.parse(url).host}');
         result.complete(
           jsonEncode({
-            'code': 'fuel',
+            'code': 'permission',
             'message': 'host not allowed: ${Uri.parse(url).host}',
           }),
         );
@@ -659,7 +671,17 @@ class GrainPlugin {
   /// Raw export access for the fuel / panic verdicts.
   WasmFunction? export(String name) => _functions[name];
 
-  void dispose() => instance.dispose();
+  bool _disposed = false;
+
+  /// 释放宿主与 guest 资源：关闭 Dio 连接池、清空未消费的宿主结果表，
+  /// 再销毁 wasm 实例。幂等——重复调用直接返回。
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    _dio.close(force: true);
+    _hostResults.clear();
+    instance.dispose();
+  }
 }
 
 /// One host-side import result: a completion signal for the host pump plus

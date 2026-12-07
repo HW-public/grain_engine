@@ -6,7 +6,11 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Engine](https://img.shields.io/badge/engine-wasmtime%20(FFI)-blue.svg)](#)
-[![Platforms](https://img.shields.io/badge/platforms-Android%20%C2%B7%20Windows%20%C2%B7%20macOS%20%C2%B7%20Linux%20%C2%B7%20Web-orange.svg)](#)
+[![Platforms](https://img.shields.io/badge/platforms-Android%20%C2%B7%20Windows-orange.svg)](#)
+
+> **Platform support:** Android and Windows are supported today. macOS, Linux
+> and Web are planned (the host currently imports `dart:io`, so Web does not
+> compile; `native_bootstrap.dart` initializes only Android and Windows).
 
 Plugins are no longer bound to a single scripting language: write them in **Rust,
 Go, AssemblyScript, C, C#, Zig** — any language that compiles to WebAssembly.
@@ -22,8 +26,9 @@ by the VM itself.
 - **VM-grade sandbox** — linear-memory isolation; plugins can only call the
   `grain_*` capabilities the host explicitly exposes (HTTP / XPath / crypto /
   log). No filesystem, no native networking
-- **Fuel termination** — opt-in; infinite loops trapped in 0~5ms, with both
-  per-call (`perCallFuel`, recharged before each call) and cumulative-budget modes
+- **Fuel budget** — opt-in instruction budget, with both per-call
+  (`perCallFuel`, recharged before each call) and cumulative modes. Note: fuel is
+  **not** a reliable timeout — see [docs/open-issues.md](docs/open-issues.md) #17
 - **Fault isolation** — a panicking plugin traps alone; other instances in the
   same process keep running
 - **Detail & playback** — optional `detail`/`watch` exports resolve episode
@@ -118,7 +123,7 @@ interpreter attack surface, and performance is near-native.
 |---|---------|--------|
 | 1 | Real-source fetch | latest 969ms / 20 items (JS-engine baseline 491ms/17, same class) |
 | 2 | Async bridge | search 436ms, exact hit; async host results via event_wait direct write |
-| 3 | Fuel termination | infinite loop trapped in 0~5ms (100k fuel precisely exhausted) |
+| 3 | Fuel budget | infinite loop trapped in 0~5ms on the desktop harness (100k fuel exhausted); **aborts the process under `flutter test`** — see open-issues #17 |
 | 4 | Panic isolation | trap caught by host; new instance loads normally in-process |
 | 5 | Memory curve | ~2.3MB per plugin (20 instances: 118.6MB RSS) |
 | 6 | Complex validation | Bilibili WBI signing (nav → key derivation → MD5) end-to-end, 176ms/20 items |

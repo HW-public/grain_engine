@@ -96,8 +96,16 @@ plugin.dispose();
 
 资源控制：
 - `GrainPlugin.instantiate(path, consumeFuel: true, fuelAmount: 100000)`
-  给插件加 fuel 上限，死循环会在耗尽后被 trap 掐死。
+  给插件加 fuel 上限（指令预算）。
 - trap（guest panic/unreachable）只影响该实例，宿主进程与其他插件不受影响。
+
+> **警示：fuel 不是可靠的中断机制。**
+> `fuelAmount` 是**指令预算**，不是超时。实测结论不一致：桌面 harness 中
+> fuel 耗尽表现为正常 trap（`all fuel consumed by WebAssembly`），而
+> `flutter test` 下同一场景据报会 **abort 宿主进程**（cdylib 强制
+> panic=abort，`catch_unwind` 无法捕获）。矛盾尚未查清，因此：
+> 不要把 fuel 当作「死循环一定会被安全终止」的保证；插件不得依赖它做
+> 可控降级。基于时间的打断机制计划在 v1 提供。
 
 完整示例见 `example/harness/`（`flutter run -d windows --release`，
 `WASM_DIR` 环境变量指向 wasm 产物目录）。

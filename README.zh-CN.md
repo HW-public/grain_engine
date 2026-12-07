@@ -6,7 +6,11 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Engine](https://img.shields.io/badge/engine-wasmtime%20(FFI)-blue.svg)](#)
-[![Platforms](https://img.shields.io/badge/platforms-Android%20%C2%B7%20Windows%20%C2%B7%20macOS%20%C2%B7%20Linux%20%C2%B7%20Web-orange.svg)](#)
+[![Platforms](https://img.shields.io/badge/platforms-Android%20%C2%B7%20Windows-orange.svg)](#)
+
+> **平台支持**：当前支持 Android 与 Windows。macOS、Linux、Web 为规划中
+> （宿主目前 `import 'dart:io'`，Web 无法编译；`native_bootstrap.dart` 只初始化
+> Android 与 Windows）。
 
 插件不再绑定单一脚本语言：用 **Rust / Go / AssemblyScript / C / C# / Zig** 等
 任何能编译到 WebAssembly 的语言编写，产物是 `.wasm` 二进制 + 内嵌元数据，
@@ -18,8 +22,9 @@
 - **任意语言写插件** — 统一 ABI + PDK 吸收语言差异，插件作者不受语言绑定
 - **VM 级沙箱** — 线性内存隔离；插件仅能调用宿主显式暴露的 `grain_*` 能力
   （HTTP / XPath / 加密 / 日志），无文件系统、无原生网络
-- **燃料掐断** — 显式开启后死循环插件 0~5ms 内被 trap；支持单次调用上限
-  （`perCallFuel` 每次调用前充值）与实例累计预算两种语义
+- **燃料预算** — 显式开启的指令预算，支持单次调用上限
+  （`perCallFuel` 每次调用前充值）与实例累计预算两种语义。**注意：fuel 不是可靠的超时机制**，
+  见 [docs/open-issues.md](docs/open-issues.md) #17
 - **故障隔离** — 插件 panic 只 trap 自身，同进程其他插件照常运行
 - **详情与播放** — 可选 `detail`/`watch` 导出解析分集列表与媒体直链
   （源站需要时一并返回请求头）
@@ -108,7 +113,7 @@ WASM_DIR=../../pdk/rust/target/wasm32-unknown-unknown/release flutter run -d win
 |---|--------|------|
 | 1 | 真实源拉取 | latest 969ms / 20 条（JS 引擎基线 491ms/17 条，同量级） |
 | 2 | 异步桥 | search 436ms 精确命中；host 能力异步结果经 event_wait 直写 |
-| 3 | fuel 掐断 | 死循环 0~5ms 内 trap（100k fuel 精确耗尽） |
+| 3 | fuel 预算 | 桌面 harness 中死循环 0~5ms 内 trap（100k fuel 耗尽）；**`flutter test` 下会 abort 进程** —— 见 open-issues #17 |
 | 4 | panic 隔离 | trap 被宿主捕获，同进程新实例照常装载 |
 | 5 | 内存曲线 | ~2.3MB/插件（20 实例 RSS 118.6MB） |
 | 6 | 复杂校验 | B 站 WBI 签名（nav→置换派生→MD5）全链路演通，实测 176ms/20 条 |

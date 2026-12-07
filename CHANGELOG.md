@@ -11,6 +11,21 @@
   `callDetail`/`callWatch`；360zy、bili-wbi 示例插件实现，harness 追加
   [7]/[8] 两项判决
 
+## [1.0.0] - 2026-12-03
+
+### Added
+
+- 内嵌 WASM 运行时：Dart 绑定与 Rust 引擎统一进本仓库（`lib/src/grain_wasm`、
+  `native/runtime`），不再依赖外部运行时包
+- 显式运行时初始化：各平台自动定位原生库，支持
+  `GRAIN_WASM_DART_DYNAMIC_LIBRARY` 覆盖
+- Android 原生库经 Flutter 插件模块随包分发（`android/src/main/jniLibs`），
+  三个 ABI（arm64-v8a / armeabi-v7a / x86_64）全部 16KB 页对齐；
+  armeabi-v7a 使用 wasmi 后端
+- Windows 预编译 `grain_wasm_dart.dll`，首次装载自动放置并加载，零配置
+- tag 触发的发布流水线：自动打包 `grain_engine-<version>.tar.gz` 并创建 Release
+- 新增 `docs/engine-runtime.md`：目录结构、版本约束、加载机制、原生库构建与改动清单
+
 ## [0.1.0] - 2026-11-19
 
 ### Added

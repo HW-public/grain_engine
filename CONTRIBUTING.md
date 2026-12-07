@@ -4,7 +4,7 @@
 
 ## 项目定位（先读两分钟）
 
-grain_engine 是一个 **Flutter 原生 WASM 插件引擎**：插件可用任意语言编写（当前仅提供 Rust PDK），编译为 `.wasm` 后在 VM 级沙箱中运行。当前处于 **ABI v0** 阶段，`docs/abi.md` 是唯一权威协议文档，v1 之前 ABI 可能调整——涉及 ABI 的改动请先开 issue 讨论（见下文 PR 要求）。
+grain_engine 是一个 **Flutter 原生 WASM 插件引擎**：插件可用任意语言编写（当前仅提供 Rust PDK），编译为 `.wasm` 后在 VM 级沙箱中运行。当前处于 **ABI v0.2** 阶段，`docs/abi.md` 是唯一权威协议文档，v1 之前 ABI 可能调整——涉及 ABI 的改动请先开 issue 讨论（见下文 PR 要求）。
 
 ## Development Environment / 开发环境
 
@@ -17,10 +17,10 @@ grain_engine 是一个 **Flutter 原生 WASM 插件引擎**：插件可用任意
    rustup target add wasm32-unknown-unknown
    ```
 
-2. **Flutter（stable，含 Dart 3.8+）**
+2. **Flutter（stable，含 Dart 3.10+）**
 
    ```bash
-   flutter --version   # 要求 Dart >= 3.8.0
+   flutter --version   # 要求 Dart >= 3.10.0
    ```
 
 ### 本机常见坑
@@ -66,7 +66,7 @@ Windows 桌面 runner 不透传命令行参数，插件目录必须通过 `WASM_
 ## Pull Request 要求
 
 - [ ] **CI 全绿**：`dart.yaml`（flutter analyze + dart format）与 `rust.yaml`（fmt/clippy/test/wasm 构建）两个 workflow 必须通过。
-- [ ] **ABI 影响说明**：若改动影响 `docs/abi.md` 描述的协议（导出函数、import、字符串 ABI、metadata 格式），**必须先开 issue 讨论并达成一致**，再在 PR 中引用该 issue。ABI v0 处于冻结期：为存量插件的兼容性，任何 ABI 变更都需要充分的理由和迁移方案。
+- [ ] **ABI 影响说明**：若改动影响 `docs/abi.md` 描述的协议（导出函数、import、字符串 ABI、metadata 格式），**必须先开 issue 讨论并达成一致**，再在 PR 中引用该 issue。ABI v0.2 处于冻结期：为存量插件的兼容性，任何 ABI 变更都需要充分的理由和迁移方案。
 - [ ] **文档同步**：改了协议/行为就同步更新 `docs/`（权威文档）与 README 的相关段落。
 - [ ] **验证证据**：附上 `cargo test` 输出、analyze 结果；行为性改动建议附 harness 六项判决数据（或说明为何不需要）。
 

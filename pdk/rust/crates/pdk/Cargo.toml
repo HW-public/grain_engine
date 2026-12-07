@@ -2,7 +2,7 @@
 name = "grain-pdk"
 version = "0.1.0"
 edition = "2021"
-description = "grain plugin ABI v0 guest PDK"
+description = "grain plugin ABI v0.2 guest PDK"
 
 [dependencies]
 grain-pdk-macros = { path = "../pdk-macros" }
