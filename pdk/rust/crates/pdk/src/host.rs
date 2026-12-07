@@ -14,7 +14,7 @@ use crate::heap;
 use crate::Error;
 
 #[cfg(target_arch = "wasm32")]
-mod imp {
+pub(crate) mod imp {
     #[link(wasm_import_module = "grain")]
     extern "C" {
         /// (level, ptr, len) 裸 UTF-8 字节日志；level 0=debug 1=info 2=warn 3=error
@@ -32,13 +32,19 @@ mod imp {
         pub fn grain_crypto_md5(data_ptr: i32, data_len: i32) -> i32;
         /// 返回 host handle；响应 {"value":"b64"} 或错误信封
         pub fn grain_crypto_base64_encode(data_ptr: i32, data_len: i32) -> i32;
+        /// 返回 host handle；响应 {"docId":int,"bytes":int} 或错误信封
+        pub fn grain_doc_open(html_ptr: i32, html_len: i32) -> i32;
+        /// 返回 host handle；响应 {"rows":[...]} 或错误信封
+        pub fn grain_doc_extract(doc_id: i32, req_ptr: i32, req_len: i32) -> i32;
+        /// 返回 host handle；响应 {"ok":true} 或错误信封
+        pub fn grain_doc_close(doc_id: i32) -> i32;
         /// 0=未完成；-1=buf 太小；-2=未知 handle；>0=已把响应 JSON 写入 buf 的字节数
         pub fn grain_event_wait(handle: i32, buf_ptr: i32, buf_cap: i32) -> i32;
     }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-mod imp {
+pub(crate) mod imp {
     // 非 wasm 目标（cargo test）的链接桩：测试不会走到这里
     pub unsafe fn grain_log(_: i32, _: i32, _: i32) {
         panic!("wasm-only host import")
@@ -53,6 +59,15 @@ mod imp {
         panic!("wasm-only host import")
     }
     pub unsafe fn grain_crypto_base64_encode(_: i32, _: i32) -> i32 {
+        panic!("wasm-only host import")
+    }
+    pub unsafe fn grain_doc_open(_: i32, _: i32) -> i32 {
+        panic!("wasm-only host import")
+    }
+    pub unsafe fn grain_doc_extract(_: i32, _: i32, _: i32) -> i32 {
+        panic!("wasm-only host import")
+    }
+    pub unsafe fn grain_doc_close(_: i32) -> i32 {
         panic!("wasm-only host import")
     }
     pub unsafe fn grain_event_wait(_: i32, _: i32, _: i32) -> i32 {
@@ -77,7 +92,7 @@ pub fn log(level: LogLevel, msg: &str) {
 
 /// 把入参字节临时放进 ABI 堆，调 import，然后释放。
 /// 分配失败时以 (0, 0) 调用宿主（宿主约定为空串）。
-unsafe fn with_arg_bytes<R>(bytes: &[u8], f: impl FnOnce(i32, i32) -> R) -> R {
+pub(crate) unsafe fn with_arg_bytes<R>(bytes: &[u8], f: impl FnOnce(i32, i32) -> R) -> R {
     let len = bytes.len().max(1);
     let p = heap::alloc_bytes(len);
     if p.is_null() {
@@ -94,13 +109,13 @@ const EVENT_BUF_CAP: usize = 64 * 1024;
 
 /// 宿主操作 Future：第一次 poll 发起 import 拿 host handle，之后每次 poll
 /// 用 event_wait 同步取结果。所有进度都由 take_result 轮询驱动，waker 是摆设。
-pub struct HostOp {
+pub(crate) struct HostOp {
     handle: i32, // <0 = 发起失败
     start_error: Option<String>,
 }
 
 impl HostOp {
-    fn new(handle: i32) -> Self {
+    pub(crate) fn new(handle: i32) -> Self {
         HostOp {
             handle,
             start_error: None,
@@ -158,7 +173,7 @@ impl Future for HostOp {
 
 /// 解析宿主响应（错误信封 → Err，code 透传；旧式 v0 {"error":"..."} 容忍）。
 /// 成功返回原文。
-fn parse_host_response(raw: &str) -> crate::Result<String> {
+pub(crate) fn parse_host_response(raw: &str) -> crate::Result<String> {
     if let Ok(v) = serde_json::from_str::<serde_json::Value>(raw) {
         if let Some(e) = v.get("error").and_then(|x| x.as_str()) {
             // 旧式 v0 信封：无 code，按插件错误处理。

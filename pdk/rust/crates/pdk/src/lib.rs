@@ -21,10 +21,12 @@
 //! 入参（宿主写入）：`alloc(len)` 拿内存，写裸字节 + NUL，传 ptr
 //! （如 `search(kw_ptr)`；带 len 的 import 如 `grain_log(ptr,len)` 例外）。
 
+mod doc;
 mod hash;
 mod heap;
 mod host;
 
+pub use doc::{doc_open, extract_rows, Doc};
 pub use grain_pdk_macros::plugin_fn;
 pub use hash::{base64_encode, http_date_hour_utc, http_date_to_unix, md5_hex, urlencode};
 pub use host::{host_base64, host_md5, http, log, xpath_query, HttpResponse, LogLevel};
