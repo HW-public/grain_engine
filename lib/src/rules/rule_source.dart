@@ -4,13 +4,17 @@
 /// - `maccms:list` / `maccms:detail` 解析器
 /// - `items` + `fields` 的 HTML 列表/详情提取（复用 DocWorker），字段支持
 ///   `||` 回退（数组形式，按序取第一个非空值）
+/// - HTML 详情的 `episodes.firstOfField`（只保留首个线路）/ `episodes.dedupeBy`
+///   （按字段去重）后置过滤，二者可组合、默认关闭
 /// - `watch.direct` 直链返回
-/// - `watch` 提取管线：`url` + `extract`（regex/json 步骤，正则全在 Worker
-///   isolate 执行）+ `acceptIf` + `fallback` 多线路（`{n}` 展开）
+/// - `watch` 提取管线：`url` + `extract`（regex / balancedJson / json 步骤，
+///   正则与配平扫描全在 Worker isolate 执行）+ `acceptIf` + `fallback` 多线路
+///   （`{n}` 展开）
 /// - `{page}` / `{keyword}` / `{id}` / `{url}` / `{base}` 模板
+/// - `permissions.net`：裸 host、`scheme://host:port` 三元组、`*.example.com` 通配符
+/// - [RuleSource.reload]：从 `RuleSource.load` 的文件路径重新装载并原子替换
 ///
-/// 尚未实现：`permissions.net` 通配符、规则热更新。超出本文件承诺的语法会在
-/// 装载期报 [AbiError]，不会静默忽略。
+/// 超出本文件承诺的语法会在装载期报 [AbiError]，不会静默忽略。
 library;
 
 import 'dart:async';
@@ -37,12 +41,17 @@ typedef RuleRequestFn =
 class RuleSource implements SourceProvider {
   RuleSource._({
     required this.id,
-    required this.name,
-    required this.metadata,
+    required String name,
+    required String metadata,
     required Map<String, dynamic> rule,
     required Set<AllowedOrigin> allowedOrigins,
+    String? sourcePath,
     RuleRequestFn? request,
-  }) : _rule = rule,
+  }) : _name = name,
+       _metadata = metadata,
+       _rule = rule,
+       _allowedOrigins = allowedOrigins,
+       _sourcePath = sourcePath,
        _client = request == null
            ? GrainHttpClient(allowedOrigins: allowedOrigins)
            : null {
@@ -58,16 +67,15 @@ class RuleSource implements SourceProvider {
 
   /// 从 JSON 文本装载规则。schema 必须为 1。
   factory RuleSource.fromJsonText(String text, {RuleRequestFn? request}) {
-    Object? decoded;
-    try {
-      decoded = jsonDecode(text);
-    } on FormatException catch (e) {
-      throw AbiError('rule', 'invalid rule JSON: $e');
-    }
-    if (decoded is! Map<String, dynamic>) {
-      throw AbiError('rule', 'rule root must be a JSON object');
-    }
-    return RuleSource.fromMap(decoded, request: request);
+    final parsed = _parseFromText(text);
+    return RuleSource._(
+      id: parsed.id,
+      name: parsed.name,
+      metadata: parsed.metadata,
+      rule: parsed.rule,
+      allowedOrigins: parsed.origins,
+      request: request,
+    );
   }
 
   /// 从已解码 Map 装载规则。
@@ -75,6 +83,21 @@ class RuleSource implements SourceProvider {
     Map<String, dynamic> raw, {
     RuleRequestFn? request,
   }) {
+    final parsed = _parse(raw);
+    return RuleSource._(
+      id: parsed.id,
+      name: parsed.name,
+      metadata: parsed.metadata,
+      rule: parsed.rule,
+      allowedOrigins: parsed.origins,
+      request: request,
+    );
+  }
+
+  /// 解析并校验规则；[fromMap]/[load]/[reload] 共用同一入口。
+  ///
+  /// 返回结构化结果而不是直接构造 [RuleSource]，[reload] 才能先校验后替换。
+  static _ParsedRule _parse(Map<String, dynamic> raw) {
     final rule = Map<String, dynamic>.from(raw);
     final schema = rule['schema'];
     if (schema != 1) {
@@ -136,35 +159,100 @@ class RuleSource implements SourceProvider {
       'nsfw': rule['nsfw'] == true,
     });
 
-    return RuleSource._(
+    return _ParsedRule(
       id: id,
       name: name,
       metadata: metadata,
       rule: rule,
-      allowedOrigins: origins,
+      origins: origins,
+    );
+  }
+
+  /// 从文件路径装载；路径会被记住，供 [reload] 重新读取。
+  static Future<RuleSource> load(String path, {RuleRequestFn? request}) async {
+    final text = await File(path).readAsString();
+    final parsed = _parseFromText(text);
+    return RuleSource._(
+      id: parsed.id,
+      name: parsed.name,
+      metadata: parsed.metadata,
+      rule: parsed.rule,
+      allowedOrigins: parsed.origins,
+      sourcePath: path,
       request: request,
     );
   }
 
-  /// 从文件路径装载。
-  static Future<RuleSource> load(String path, {RuleRequestFn? request}) async {
-    final text = await File(path).readAsString();
-    return RuleSource.fromJsonText(text, request: request);
+  static _ParsedRule _parseFromText(String text) {
+    Object? decoded;
+    try {
+      decoded = jsonDecode(text);
+    } on FormatException catch (e) {
+      throw AbiError('rule', 'invalid rule JSON: $e');
+    }
+    if (decoded is! Map<String, dynamic>) {
+      throw AbiError('rule', 'rule root must be a JSON object');
+    }
+    return _parse(decoded);
   }
 
   final String id;
-  final Map<String, dynamic> _rule;
-  final GrainHttpClient? _client;
+  final String? _sourcePath;
+
+  /// 当前生效的规则。仅由 [reload] 在校验通过后整体替换；进行中的请求
+  /// 持有自己捕获的 spec，不受替换影响。
+  Map<String, dynamic> _rule;
+  final Set<AllowedOrigin> _allowedOrigins;
+  GrainHttpClient? _client;
   late final RuleRequestFn _request;
   bool _disposed = false;
 
   @override
-  final String name;
+  String get name => _name;
+  String _name;
 
   @override
-  final String metadata;
+  String get metadata => _metadata;
+  String _metadata;
 
   String get base => _rule['base'] as String;
+
+  /// 从 [load] 记住的源路径重新读取并原子替换规则。
+  ///
+  /// 返回 true 表示已切换到新规则；false 表示没有路径、读取失败（文件缺失/
+  /// 不可读）或新规则校验失败——此时继续服务旧规则，且不抛异常。
+  Future<bool> reload() async {
+    final path = _sourcePath;
+    if (path == null || _disposed) return false;
+    final _ParsedRule parsed;
+    try {
+      final text = await File(path).readAsString();
+      parsed = _parseFromText(text);
+    } on AbiError {
+      return false;
+    } on FileSystemException {
+      return false;
+    }
+    if (_disposed) return false;
+    // 单字段整体替换，读侧看到的要么是旧规则要么是新规则；进行中的请求
+    // 已捕获自己的 spec。
+    _rule = parsed.rule;
+    _name = parsed.name;
+    _metadata = parsed.metadata;
+    // 权限集合变化时换新客户端；旧客户端延迟关闭，避免打断在途请求。
+    final old = _client;
+    if (old != null && !_sameOrigins(_allowedOrigins, parsed.origins)) {
+      _allowedOrigins
+        ..clear()
+        ..addAll(parsed.origins);
+      _client = GrainHttpClient(allowedOrigins: _allowedOrigins);
+      Timer(const Duration(seconds: 30), old.close);
+    }
+    return true;
+  }
+
+  static bool _sameOrigins(Set<AllowedOrigin> a, Set<AllowedOrigin> b) =>
+      a.length == b.length && a.containsAll(b);
 
   @override
   Future<String> callLatest(int page, {Duration? timeout}) {
@@ -405,7 +493,10 @@ class RuleSource implements SourceProvider {
           if (episodesSpec['limit'] != null) 'limit': episodesSpec['limit'],
           'baseUrl': baseUrl,
         });
-        out['episodes'] = (episodes['rows'] as List?) ?? const [];
+        out['episodes'] = _filterEpisodes(
+          (episodes['rows'] as List?) ?? const [],
+          episodesSpec,
+        );
       } else {
         out['episodes'] = const [];
       }
@@ -413,6 +504,37 @@ class RuleSource implements SourceProvider {
     } finally {
       await DocWorker.instance.close(docId);
     }
+  }
+
+  /// episodes 后置过滤（issue #24）：先 [firstOfField] 取首个线路，再
+  /// [dedupeBy] 去重，均保序。二者都可省略；行内缺少该字段时保留该行
+  /// （无法归属线路 / 无从去重），首个线路行缺值时不做线路过滤。
+  static List<dynamic> _filterEpisodes(List<dynamic> rows, Map episodesSpec) {
+    var out = rows;
+    final firstOf = episodesSpec['firstOfField'];
+    if (firstOf is String && out.isNotEmpty) {
+      final anchor = out.first;
+      if (anchor is Map) {
+        final value = anchor[firstOf];
+        if (value != null) {
+          out = [
+            for (final row in out)
+              if (row is! Map || row[firstOf] == null || row[firstOf] == value)
+                row,
+          ];
+        }
+      }
+    }
+    final dedupeBy = episodesSpec['dedupeBy'];
+    if (dedupeBy is String) {
+      final seen = <Object?>{};
+      out = [
+        for (final row in out)
+          if (row is! Map || row[dedupeBy] == null || seen.add(row[dedupeBy]))
+            row,
+      ];
+    }
+    return out;
   }
 
   // ---------------------------------------------------------------------------
@@ -516,6 +638,13 @@ class RuleSource implements SourceProvider {
           map['pattern'] as String,
           group: map['group'] is int ? map['group'] as int : 1,
           ignoreCase: map['ignoreCase'] == true,
+        );
+      case 'balancedJson':
+        return DocWorker.instance.balancedJson(
+          input,
+          marker: map['marker'] as String?,
+          open: map['open'] is String ? map['open'] as String : '{',
+          close: map['close'] is String ? map['close'] as String : '}',
         );
       case 'json':
         final Object? decoded;
@@ -670,6 +799,23 @@ class RuleSource implements SourceProvider {
               'watch.extract regex ignoreCase must be a boolean',
             );
           }
+        case 'balancedJson':
+          final marker = step['marker'];
+          if (marker != null && (marker is! String || marker.isEmpty)) {
+            throw AbiError(
+              id,
+              'watch.extract balancedJson marker must be a non-empty string',
+            );
+          }
+          for (final key in const ['open', 'close']) {
+            final v = step[key];
+            if (v != null && (v is! String || v.length != 1)) {
+              throw AbiError(
+                id,
+                'watch.extract balancedJson $key must be a single character',
+              );
+            }
+          }
         case 'json':
           final path = step['path'];
           if (path is! String || !path.startsWith(r'$')) {
@@ -776,6 +922,29 @@ class RuleSource implements SourceProvider {
     if (spec['url'] is! String || (spec['url'] as String).isEmpty) {
       throw AbiError(id, '$op rule is missing url');
     }
+    if (op == 'detail' && spec['episodes'] is Map) {
+      _validateEpisodes(id, spec['episodes'] as Map);
+    }
+  }
+
+  /// `episodes.firstOfField` / `episodes.dedupeBy` 装载期校验：必须是
+  /// `episodes.fields` 里已有的字段名。
+  static void _validateEpisodes(String id, Map episodes) {
+    final fields = episodes['fields'];
+    for (final key in const ['firstOfField', 'dedupeBy']) {
+      final value = episodes[key];
+      if (value == null) continue;
+      if (value is! String || value.isEmpty) {
+        throw AbiError(id, 'detail.episodes.$key must be a non-empty string');
+      }
+      if (fields is! Map || !fields.containsKey(value)) {
+        throw AbiError(
+          id,
+          'detail.episodes.$key names unknown field "$value"',
+          detail: 'must be one of episodes.fields',
+        );
+      }
+    }
   }
 
   static String _requireString(Map<String, dynamic> rule, String key) {
@@ -798,4 +967,21 @@ class RuleSource implements SourceProvider {
     }
     return value;
   }
+}
+
+/// [_parse] 的产物：校验通过的规则及其派生值。
+class _ParsedRule {
+  const _ParsedRule({
+    required this.id,
+    required this.name,
+    required this.metadata,
+    required this.rule,
+    required this.origins,
+  });
+
+  final String id;
+  final String name;
+  final String metadata;
+  final Map<String, dynamic> rule;
+  final Set<AllowedOrigin> origins;
 }
