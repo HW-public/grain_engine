@@ -23,9 +23,11 @@ wasmtime = "14.0.4"
 wasmtime-wasi = "14.0.4"
 
 [features]
+# Only the wasmtime backend is implemented: src/api.rs hardcodes `use wasmtime`.
+# There is deliberately no `wasmi` feature — advertising one would imply an
+# armv7 (armeabi-v7a) build works when it does not. See build_android.sh.
 default = ["wasmtime", "wasi"]
 wasi = []
-wasmi = []
 wasmtime = []
 
 [lints.rust]

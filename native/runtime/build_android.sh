@@ -2,41 +2,80 @@
 # 编译 grain_wasm Android 原生库（16KB 页对齐）。
 #
 # 用法：
-#   ANDROID_NDK_HOME=<ndk 路径> ./build_android.sh [输出目录]
+#   ANDROID_NDK_HOME=<ndk 路径> ./build_android.sh [输出目录] [abi...]
 # 默认输出到 ./jniLibs，目录结构为 <abi>/libgrain_wasm_dart.so。
+# 默认 ABI：arm64-v8a x86_64（wasmtime 后端）。
 #
-# 说明：
-# - arm64-v8a / x86_64 用 wasmtime 后端（默认）
-# - armeabi-v7a 必须用 wasmi 后端（wasmtime 不支持 armv7）
-# - 16KB 对齐由同目录 .cargo/config.toml 的 rustflags 保证
+# 重要：本脚本**不再改写任何源码**。
+#   src/api.rs 是唯一实现，直接参与编译；不存在 api_wasmtime.rs /
+#   api_wasmi.rs 副本（12-03 的旧副本已删除：它们缺 stage-0.9 的
+#   per-instance REGISTRY 与 epoch 支持，却在旧脚本里用 `cp` 覆盖 api.rs，
+#   会把新实现静默回退）。
+#   后端只能由 Cargo feature 选择，且当前只有 wasmtime 可用。
+#
+# 后端现状（如实记录，不要假设 wasmi 能用）：
+#   - src/api.rs 顶部硬编码 `use wasmtime::*;`，没有任何 `cfg(feature =
+#     "wasmi")` 分支；Cargo.toml 的 wasmi feature 也没有依赖映射。
+#     因此 `--no-default-features --features wasmi` 无法编译本 crate。
+#   - armeabi-v7a 需要 wasmi（wasmtime 14 不支持 armv7）。在 wasmi 版
+#     api.rs 落地之前，本脚本对 armeabi-v7a **直接报错退出**，绝不产出
+#     一个后端错误的二进制。
+#
+# TODO(发布前必须处理)：仓库内已提交的 android/src/main/jniLibs/*.so
+#   是 12-03 的旧构建，早于 trap 修复（wasmtime libcall 帧
+#   `extern "C-unwind"`），且不含 stage-0.9 的 REGISTRY/epoch。
+#   它们必须在发布前用 NDK 重新编译：
+#     ANDROID_NDK_HOME=<ndk> ./build_android.sh jniLibs
+#     cp -r jniLibs/* ../android/src/main/jniLibs/
+#   在此之前，Android 端的 trap 行为不被保证；不要把这些 .so 当作已验证。
 set -euo pipefail
 
 cd "$(dirname "$0")"
+
 OUT="${1:-jniLibs}"
-mkdir -p "$OUT"
+shift || true
+if [ "$#" -gt 0 ]; then
+  ABIS=("$@")
+else
+  ABIS=(arm64-v8a x86_64)
+fi
 
 if [ -z "${ANDROID_NDK_HOME:-}" ]; then
-  echo "请设置 ANDROID_NDK_HOME（r28+，如 D:/Android/Sdk/ndk/29.0.13113456）" >&2
+  echo "错误：请设置 ANDROID_NDK_HOME（r28+，如 D:/Android/Sdk/ndk/29.0.13113456）" >&2
   exit 1
 fi
 
-build_with_wasmtime() {
-  cp Cargo.wasmtime.toml Cargo.toml
-  cp src/api_wasmtime.rs src/api.rs
-  cargo ndk -o "$OUT" -t arm64-v8a -t x86_64 --manifest-path Cargo.toml build --release
-}
+for abi in "${ABIS[@]}"; do
+  case "$abi" in
+    arm64-v8a|x86_64) ;;
+    armeabi-v7a)
+      echo "错误：armeabi-v7a 需要 wasmi 后端，但 src/api.rs 目前只能以 wasmtime 编译" >&2
+      echo "      （api.rs 硬编码 use wasmtime::*，没有 wasmi cfg 分支）。" >&2
+      echo "      在 wasmi 版实现落地前不会产出该 ABI 的二进制，以免发出错误后端。" >&2
+      exit 2
+      ;;
+    *)
+      echo "错误：未知 ABI '$abi'（支持 arm64-v8a x86_64）" >&2
+      exit 3
+      ;;
+  esac
+done
 
-build_with_wasmi() {
-  cp Cargo.wasmi.toml Cargo.toml
-  cp src/api_wasmi.rs src/api.rs
-  cargo ndk -o "$OUT" -t armeabi-v7a --manifest-path Cargo.toml build --release
-}
+# 一致性闸：默认后端必须是 wasmtime，且唯一实现 api.rs 未被旧副本污染。
+if ! grep -q '^default = \["wasmtime"' Cargo.toml; then
+  echo "错误：Cargo.toml 的默认 feature 不是 wasmtime，拒绝构建" >&2
+  exit 4
+fi
+./check_source_layout.sh
 
-build_with_wasmtime
-build_with_wasmi
-# 恢复默认 wasmtime 配置（Cargo.toml 与 api.rs 同步恢复）
-cp Cargo.wasmtime.toml Cargo.toml
-cp src/api_wasmtime.rs src/api.rs
+mkdir -p "$OUT"
+# 安装产物按 target 自动分目录写进各 ABI 子目录。
+TARGET_FLAGS=()
+for abi in "${ABIS[@]}"; do
+  TARGET_FLAGS+=(-t "$abi")
+done
+cargo ndk -o "$OUT" "${TARGET_FLAGS[@]}" \
+  --manifest-path Cargo.toml build --release --locked
 
 echo "产物已输出到 $OUT"
 echo "16KB 对齐校验：readelf -lW $OUT/arm64-v8a/libgrain_wasm_dart.so | grep LOAD  # align 应为 0x4000"

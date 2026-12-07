@@ -30,3 +30,31 @@ jobs:
 
       - name: Build wasm32 target (release)
         run: cargo build --target wasm32-unknown-unknown --release
+
+  runtime:
+    # Native host runtime (grain_wasm_dart). Guards against the 12-03 bug where
+    # stale src/api_wasmtime.rs / api_wasmi.rs snapshots were `cp`-ed over
+    # src/api.rs and silently reverted the per-instance registry and epoch
+    # support. The layout check is grep-only, so it runs before the build.
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: native/runtime
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check source layout (no stale backend copies, api.rs intact)
+        run: bash ./check_source_layout.sh
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Run tests
+        run: cargo test
