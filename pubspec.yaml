@@ -26,6 +26,9 @@ dependencies:
   html: ^0.15.7
   xpath_selector_html_parser: ^3.0.1
   crypto: ^3.0.8
+  enough_convert: ^1.7.1
+  dio_cookie_manager: ^3.5.0
+  cookie_jar: ^4.0.9
 
 flutter:
   # Android 插件模块只负责随包分发原生库（android/src/main/jniLibs），

@@ -8,6 +8,7 @@ import 'package:dio/dio.dart';
 import 'package:grain_engine/src/grain_wasm/grain_wasm.dart';
 import 'package:xpath_selector_html_parser/xpath_selector_html_parser.dart';
 
+import 'http/grain_http_client.dart';
 import 'wasm_binary.dart';
 import 'doc_worker.dart';
 import 'exceptions.dart';
@@ -72,7 +73,9 @@ class GrainPlugin {
     required this.perCallFuel,
     required this.allowedHosts,
     required this.logger,
-  }) : _functions = functions;
+  }) : _functions = functions {
+    _http = GrainHttpClient(allowedHosts: allowedHosts);
+  }
 
   final String name;
   final WasmModule module;
@@ -83,12 +86,7 @@ class GrainPlugin {
   final String metadata;
   final Map<String, WasmFunction> _functions;
 
-  final Dio _dio = Dio(
-    BaseOptions(
-      connectTimeout: const Duration(seconds: 15),
-      receiveTimeout: const Duration(seconds: 30),
-    ),
-  );
+  late final GrainHttpClient _http;
 
   /// host handle 空间，取值 (0, 0x4000_0000) 与 guest task handle 区分。
   final Map<int, _HostResult> _hostResults = {};
@@ -570,48 +568,33 @@ class GrainPlugin {
     try {
       final req = jsonDecode(reqJson) as Map<String, dynamic>;
       final url = req['url'] as String;
-      // SSRF 边界：白名单非空时仅允许清单内主机（权限拒绝 → PermissionError）。
-      final hosts = allowedHosts;
-      if (hosts != null && !hosts.contains(Uri.parse(url).host)) {
-        _record(2, 'host not allowed: ${Uri.parse(url).host}');
-        result.complete(
-          jsonEncode({
-            'code': 'permission',
-            'message': 'host not allowed: ${Uri.parse(url).host}',
-          }),
-        );
-        return;
-      }
-      final response = await _dio.request<dynamic>(
-        url,
-        data: (req['body'] as String?)?.isNotEmpty == true ? req['body'] : null,
-        options: Options(
-          method: (req['method'] as String?) ?? 'GET',
-          headers: (req['headers'] as Map?)?.cast<String, dynamic>(),
-          responseType: ResponseType.plain,
-        ),
+      final response = await _http.request(
+        url: url,
+        method: (req['method'] as String?) ?? 'GET',
+        headers: (req['headers'] as Map?)?.cast<String, dynamic>(),
+        body: (req['body'] as String?)?.isNotEmpty == true
+            ? req['body'] as String
+            : null,
       );
-      // header 值必须是纯字符串（guest 端 as_str 直取），dio 给的是数组。
-      final headerMap = <String, String>{
-        for (final e in response.headers.map.entries) e.key: e.value.join(', '),
-      };
-      // dio 把 header 名规范为小写，而 ABI 约定插件按 "Date" 查找（wasm 内
-      // 无时钟，靠它推导时间）——补一份规范大小写键。
-      final date = headerMap['date'];
-      if (date != null && !headerMap.containsKey('Date')) {
-        headerMap['Date'] = date;
-      }
       result.complete(
         jsonEncode({
-          'status': response.statusCode ?? 0,
-          'body': response.data?.toString() ?? '',
-          'headers': headerMap,
+          'status': response.statusCode,
+          'body': response.body,
+          'headers': response.headers,
         }),
       );
-    } catch (e) {
+    } on HostNotAllowedException catch (e) {
+      _record(2, 'host not allowed: ${e.host}', error: e);
+      result.complete(
+        jsonEncode({
+          'code': 'permission',
+          'message': 'host not allowed: ${e.host}',
+        }),
+      );
+    } on DioException catch (e) {
       _record(3, 'http request failed', error: e);
       // 能力层失败：能拿到源站状态码就带上（guest 可区分风控/超时）。
-      final status = e is DioException ? e.response?.statusCode : null;
+      final status = e.response?.statusCode;
       result.complete(
         jsonEncode({
           'code': 'http',
@@ -619,6 +602,9 @@ class GrainPlugin {
           if (status != null) 'httpStatus': status,
         }),
       );
+    } catch (e) {
+      _record(3, 'http request failed', error: e);
+      result.complete(jsonEncode({'code': 'http', 'message': e.toString()}));
     }
   }
 
@@ -847,13 +833,13 @@ class GrainPlugin {
 
   bool _disposed = false;
 
-  /// 释放宿主与 guest 资源：关闭 Dio 连接池、清空未消费的宿主结果表、
+  /// 释放宿主与 guest 资源：关闭 HTTP 连接池、清空未消费的宿主结果表、
   /// 释放本实例在 Worker 内打开的文档，再销毁 wasm 实例。幂等——重复调用
   /// 直接返回。
   void dispose() {
     if (_disposed) return;
     _disposed = true;
-    _dio.close(force: true);
+    _http.close();
     _hostResults.clear();
     _releaseDocs();
     instance.dispose();
