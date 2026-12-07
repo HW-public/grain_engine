@@ -1,0 +1,15 @@
+name: grain_engine_spikes
+description: M0 spikes for the collection layer (see docs/architecture.md §7).
+publish_to: none
+version: 0.1.0
+
+environment:
+  sdk: ^3.10.0
+
+dependencies:
+  dio: ^5.11.1
+  html: ^0.15.7
+  xpath_selector_html_parser: ^3.0.1
+
+dev_dependencies:
+  lints: ^5.0.0
