@@ -79,7 +79,12 @@ abstract class DocWorker {
   ///
   /// 用于规则 `watch.extract`，避免灾难性回溯卡在主 isolate；
   /// 超时沿用 5 s 并 kill/rebuild Worker。
-  Future<String?> regex(String input, String pattern, {int group = 1});
+  Future<String?> regex(
+    String input,
+    String pattern, {
+    int group = 1,
+    bool ignoreCase = false,
+  });
 
   /// 在 Worker 内执行正则替换（替换串支持 `$1` 分组引用），返回替换后文本。
   ///
@@ -392,12 +397,18 @@ class _DocWorkerIsolateHost implements DocWorker {
   ) => _request({'op': 'extract', 'docId': docId, 'request': request});
 
   @override
-  Future<String?> regex(String input, String pattern, {int group = 1}) async {
+  Future<String?> regex(
+    String input,
+    String pattern, {
+    int group = 1,
+    bool ignoreCase = false,
+  }) async {
     final result = await _request({
       'op': 'regex',
       'input': input,
       'pattern': pattern,
       'group': group,
+      'ignoreCase': ignoreCase,
     });
     final match = result['match'];
     return match is String ? match : null;

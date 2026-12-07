@@ -120,12 +120,17 @@ void docWorkerMain((SendPort, int) args) {
           final input = message['input'];
           final pattern = message['pattern'];
           final group = message['group'];
+          final ignoreCase = message['ignoreCase'] == true;
           if (input is! String || pattern is! String || group is! int) {
             replyError(id, 'abi', 'doc.regex: invalid arguments');
             return;
           }
           try {
-            final re = RegExp(pattern, dotAll: true);
+            final re = RegExp(
+              pattern,
+              dotAll: true,
+              caseSensitive: !ignoreCase,
+            );
             final match = re.firstMatch(input);
             String? value;
             if (match != null) {

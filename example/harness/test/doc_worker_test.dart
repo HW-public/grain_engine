@@ -462,6 +462,19 @@ void main() {
     expect(miss, isNull);
   });
 
+  test('regex respects ignoreCase and defaults to case-sensitive', () async {
+    expect(await DocWorker.instance.regex('A.M3U8', r'\.m3u8'), isNull);
+    expect(
+      await DocWorker.instance.regex(
+        'A.M3U8',
+        r'\.m3u8',
+        group: 0,
+        ignoreCase: true,
+      ),
+      '.M3U8',
+    );
+  });
+
   test('regexReplace expands \$1 groups and reports bad patterns', () async {
     final replaced = await DocWorker.instance.regexReplace(
       'https://x.test/play/sid/1/nid/5.html',
