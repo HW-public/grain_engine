@@ -1,11 +1,12 @@
 # 声明式规则源设计（探索结论 · 草案）
 
 > **实现状态（2026-12-07）**：规则引擎 Step 4a+4b 已落地（含 `fallback` 多线路、
-> 字段 `||` 回退、`acceptIf`、`extract` 正则/JSON 管线），当前支持的语法以
+> 字段 `||` 回退、`acceptIf`、`extract` 正则/配平 JSON/JSON 管线、
+> `episodes.firstOfField`/`dedupeBy`、通配符权限、`RuleSource.reload`），
+> 当前支持的语法以
 > [`rule-schema.md`](rule-schema.md) 为准；本文其余部分保留探索时的设计推演。
 
 
-> 状态：**设计草案，未实现**。本文只记录探索结论，不含代码。
 > 目标：让「所有网站都能加入」——绝大多数站点用规则描述，复杂的再用 WASM 插件。
 
 ---

@@ -2,7 +2,7 @@
 
 > 实现：`lib/src/rules/rule_source.dart`（`RuleSource`）。
 > 设计背景见 `docs/rule-source-design.md`；本文只列**当前真正支持**的语法。
-> 示例：`example/harness/rules/360zy.json`。
+> 示例：`example/harness/rules/360zy.json`、`example/harness/rules/vdm8.json`。
 
 ## 顶层字段
 
@@ -19,7 +19,7 @@
   "base": "https://360zy.net", // 必填，相对 URL 的解析基准 + 默认白名单 host
   "headers": { "User-Agent": "..." },
   "permissions": {
-    "net": ["https://360zy.net:443"] // 可选；额外放行的 host（当前仅取 host 精确匹配）
+    "net": ["https://360zy.net:443", "*.cdn-example.com"] // 可选；额外放行的 host
   },
   "list":   { ... },
   "search": { ... },
@@ -106,7 +106,9 @@
     "fields": {
       "title": {"text": true},
       "url": {"attr": "href", "absolute": true}
-    }
+    },
+    "firstOfField": "sid",   // 可选：只保留该字段首个值的行（如首个线路）
+    "dedupeBy": "url"        // 可选：按该字段去重，保序
   }
 }
 ```
@@ -138,7 +140,7 @@
 "watch": {
   "url": "{url}",                       // {url} 原样替换，不做 URL 编码
   "extract": [                          // 管线：上一步的输出是下一步的输入
-    {"type": "regex", "pattern": "player_aaaa=(\\{.*?\\})\\s*<"},
+    {"type": "balancedJson", "marker": "player_aaaa="},
     {"type": "json", "path": "$.url"}   // 受限路径：$.a.b[0].c
   ],
   "acceptIf": {"pattern": "\\.m3u8|\\.mp4", "ignoreCase": true},  // 可选
@@ -159,9 +161,15 @@
 语义：
 
 - **extract 步骤**：`regex`（`pattern` 必填，`group` 缺省 1，`ignoreCase`
-  可选缺省 false，无匹配即本候选失败）；`json`（`path` 必须 `$` 开头，
+  可选缺省 false，无匹配即本候选失败）；`balancedJson`（从 `marker`
+  首次出现位置起，做**字符串感知**的括号配平扫描，取以 `open`（缺省 `{`）
+  开始、到配对 `close`（缺省 `}`）为止的完整片段——字符串值内的花括号、
+  `\` 转义都不会打乱配平，嵌套对象也不会像非贪婪正则那样被内层 `}` 截断；
+  `marker` 必填非空字符串，`open`/`close` 必须是单字符，片段上限 256 KB，
+  配平失败即本候选失败）；`json`（`path` 必须 `$` 开头，
   走不通即失败；非字符串值 JSON 编码后继续）。
-  所有正则匹配/替换都在 DocWorker isolate 执行（5 s 硬超时），不在主 isolate。
+  所有正则匹配/替换与配平扫描都在 DocWorker isolate 执行（5 s 硬超时），
+  不在主 isolate。
   注意 Dart `RegExp` **不支持 `(?i)` 内联旗标**，大小写不敏感请用 `ignoreCase`。
 - **fallback**：先试**原始 URL**，再对每个 `n ∈ range` 把 `replace` 逐条应用到
   原 URL 生成线路候选（`with` 里 `{n}` 先替换、`$1` 分组引用照常生效）；
@@ -187,10 +195,11 @@
 
 ## 暂不支持
 
-- `permissions.net` 的通配符（如 `*.a.com`）
-- 规则热更新
+无。本文所列语法均已实现；使用未知字段/形态会在装载期或调用期报
+`AbiError`，不会静默忽略。
 
-使用上述语法会在装载期或调用期报 `AbiError`，不会静默忽略。
+> 规则文件热更新由 `RuleSource.reload()`（按 `load` 记住的路径重新装载，
+> 校验通过后原子替换）提供，不属于 schema 语法。
 
 ## 安全与隔离
 
@@ -199,7 +208,10 @@
   - 裸 host（如 `"a.com"`）：该 host 的**任意 scheme/port** 放行；
   - 三元组（如 `"https://a.com:443"`）：必须 **scheme + host + port** 全匹配，
     省略 port 时按 scheme 默认端口（80/443）钉死，`https://a.com` 不放行
-    `https://a.com:8443`。
+    `https://a.com:8443`；
+  - 通配符（如 `"*.a.com"`）：按**标签边界**锚定，匹配任意层级子域
+    （`x.a.com`、`x.y.a.com` 均放行），但**不匹配** apex `a.com` 本身，
+    也拒配拼接域名（`evila.com`、`a.com.evil.net` 不放行）。
 - HTML 解析与字段提取在 `DocWorker` isolate 中执行，页面上限 2 MB、
   同时打开文档数与 5 s 超时沿用 M1 契约。
 - 规则解释/网络编排目前在主 isolate；重 CPU 的 DOM 工作已全部移出。

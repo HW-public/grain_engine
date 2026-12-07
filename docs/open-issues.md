@@ -199,22 +199,36 @@
 
 ## 2026-12-07 轮次遗留（vdm8 规则化时暴露的 schema 缺口）
 
-### 24. episodes 缺「只取首个线路」与去重能力
+### 24. episodes 缺「只取首个线路」与去重能力 — ✅ 已修
 
 - **现象**：vdm8 详情页有多条线路（sid 1/2/3…），TS 插件只保留首个出现的 sid 并去重；
   CSS 选择器无法表达「文档中首次出现的 sid」，`vdm8.json` 现在返回全部线路的剧集（含重复）。
-- **改**：schema 2 考虑给 `episodes` 增加 `firstOfField` 或行级 `dedupeBy`。
+- ~~**改**：schema 2 考虑给 `episodes` 增加 `firstOfField` 或行级 `dedupeBy`。~~
+- **已修**（2026-12-07）：`episodes.firstOfField`（只保留该字段首个值的行）与
+  `episodes.dedupeBy`（按字段去重、保序）均已实现并装载期校验，
+  见 `docs/rule-schema.md` detail 节。
 
-### 25. 正则提取无法做花括号配平
+### 25. 正则提取无法做花括号配平 — ✅ 已修
 
 - **现象**：watch 的 `regex` 步骤 `\{.*?\}` 假定 player JSON 扁平；字符串值里含未转义
   花括号会截断。TS 插件用感知字符串的配平扫描。
-- **改**：schema 2 增加 `{"type": "balancedJson", ...}` 步骤（在 Worker 内实现）。
+- ~~**改**：schema 2 增加 `{"type": "balancedJson", ...}` 步骤（在 Worker 内实现）。~~
+- **已修**（2026-12-07）：`balancedJson` extract 步骤落地（DocWorker isolate 内
+  字符串感知配平扫描，`marker`/`open`/`close` 可配，上限 256 KB）；
+  `vdm8.json` 的 watch 已切换，修复了真实站点嵌套 `vod_data` 截断
+  （840 B vs 1090 B）导致 jsonDecode 失败的缺陷；回归测试在
+  `example/harness/test/vdm8_rule_test.dart`。
 
 ### 26. 控制流类能力缺口（接受）
 
 - TS 的「title/cover/episodes 全空 → 抛插件错误」「空 keyword → 回退最新页」都是控制流，
   受限 DSL 刻意不支持。需要此类站点的用 WASM 插件，文档明示边界。
+
+### 27. `permissions.net` 通配符 — ✅ 已修
+
+- **现象**：vdm8 watch 的媒体 CDN 域名（`*.ppqrrs.com` 等）只能用裸 host 逐条放行。
+- **已修**（2026-12-07）：`permissions.net` 支持 `*.a.com` 通配符——按标签边界锚定，
+  匹配任意层级子域、不匹配 apex、拒配拼接域名。见 `docs/rule-schema.md` 安全节。
 
 ---
 
