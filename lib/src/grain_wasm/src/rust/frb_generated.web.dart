@@ -123,6 +123,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   GlobalTy dco_decode_box_autoadd_global_ty(dynamic raw);
 
   @protected
+  GrainWasmInstanceId dco_decode_box_autoadd_grain_wasm_instance_id(
+    dynamic raw,
+  );
+
+  @protected
+  GrainWasmModuleId dco_decode_box_autoadd_grain_wasm_module_id(dynamic raw);
+
+  @protected
+  GrainWasmSharedMemory dco_decode_box_autoadd_grain_wasm_shared_memory(
+    dynamic raw,
+  );
+
+  @protected
   PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
 
   @protected
@@ -156,19 +169,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   WasiStackLimits dco_decode_box_autoadd_wasi_stack_limits(dynamic raw);
-
-  @protected
-  GrainWasmInstanceId dco_decode_box_autoadd_grain_wasm_instance_id(
-    dynamic raw,
-  );
-
-  @protected
-  GrainWasmModuleId dco_decode_box_autoadd_grain_wasm_module_id(dynamic raw);
-
-  @protected
-  GrainWasmSharedMemory dco_decode_box_autoadd_grain_wasm_shared_memory(
-    dynamic raw,
-  );
 
   @protected
   WasmVal dco_decode_box_autoadd_wasm_val(dynamic raw);
@@ -205,6 +205,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   GlobalTy dco_decode_global_ty(dynamic raw);
+
+  @protected
+  GrainWasmInstanceId dco_decode_grain_wasm_instance_id(dynamic raw);
+
+  @protected
+  GrainWasmModuleId dco_decode_grain_wasm_module_id(dynamic raw);
+
+  @protected
+  GrainWasmSharedMemory dco_decode_grain_wasm_shared_memory(dynamic raw);
+
+  @protected
+  GrainWasmtimeFeatures dco_decode_grain_wasmtime_features(dynamic raw);
 
   @protected
   int dco_decode_i_32(dynamic raw);
@@ -358,18 +370,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   WasmFeatures dco_decode_wasm_features(dynamic raw);
 
   @protected
-  GrainWasmInstanceId dco_decode_grain_wasm_instance_id(dynamic raw);
-
-  @protected
-  GrainWasmModuleId dco_decode_grain_wasm_module_id(dynamic raw);
-
-  @protected
-  GrainWasmSharedMemory dco_decode_grain_wasm_shared_memory(dynamic raw);
-
-  @protected
-  GrainWasmtimeFeatures dco_decode_grain_wasmtime_features(dynamic raw);
-
-  @protected
   WasmVal dco_decode_wasm_val(dynamic raw);
 
   @protected
@@ -454,6 +454,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   GlobalTy sse_decode_box_autoadd_global_ty(SseDeserializer deserializer);
 
   @protected
+  GrainWasmInstanceId sse_decode_box_autoadd_grain_wasm_instance_id(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  GrainWasmModuleId sse_decode_box_autoadd_grain_wasm_module_id(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  GrainWasmSharedMemory sse_decode_box_autoadd_grain_wasm_shared_memory(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
@@ -497,21 +512,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  GrainWasmInstanceId sse_decode_box_autoadd_grain_wasm_instance_id(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  GrainWasmModuleId sse_decode_box_autoadd_grain_wasm_module_id(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  GrainWasmSharedMemory sse_decode_box_autoadd_grain_wasm_shared_memory(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   WasmVal sse_decode_box_autoadd_wasm_val(SseDeserializer deserializer);
 
   @protected
@@ -550,6 +550,26 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   GlobalTy sse_decode_global_ty(SseDeserializer deserializer);
+
+  @protected
+  GrainWasmInstanceId sse_decode_grain_wasm_instance_id(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  GrainWasmModuleId sse_decode_grain_wasm_module_id(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  GrainWasmSharedMemory sse_decode_grain_wasm_shared_memory(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  GrainWasmtimeFeatures sse_decode_grain_wasmtime_features(
+    SseDeserializer deserializer,
+  );
 
   @protected
   int sse_decode_i_32(SseDeserializer deserializer);
@@ -729,26 +749,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   WasmFeatures sse_decode_wasm_features(SseDeserializer deserializer);
 
   @protected
-  GrainWasmInstanceId sse_decode_grain_wasm_instance_id(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  GrainWasmModuleId sse_decode_grain_wasm_module_id(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  GrainWasmSharedMemory sse_decode_grain_wasm_shared_memory(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  GrainWasmtimeFeatures sse_decode_grain_wasmtime_features(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   WasmVal sse_decode_wasm_val(SseDeserializer deserializer);
 
   @protected
@@ -845,6 +845,26 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   }
 
   @protected
+  JSAny cst_encode_box_autoadd_grain_wasm_instance_id(GrainWasmInstanceId raw) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return cst_encode_grain_wasm_instance_id(raw);
+  }
+
+  @protected
+  JSAny cst_encode_box_autoadd_grain_wasm_module_id(GrainWasmModuleId raw) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return cst_encode_grain_wasm_module_id(raw);
+  }
+
+  @protected
+  JSAny cst_encode_box_autoadd_grain_wasm_shared_memory(
+    GrainWasmSharedMemory raw,
+  ) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return cst_encode_grain_wasm_shared_memory(raw);
+  }
+
+  @protected
   JSAny cst_encode_box_autoadd_i_64(PlatformInt64 raw) {
     // Codec=Cst (C-struct based), see doc to use other codecs
     return cst_encode_i_64(raw);
@@ -910,26 +930,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   JSAny cst_encode_box_autoadd_wasi_stack_limits(WasiStackLimits raw) {
     // Codec=Cst (C-struct based), see doc to use other codecs
     return cst_encode_wasi_stack_limits(raw);
-  }
-
-  @protected
-  JSAny cst_encode_box_autoadd_grain_wasm_instance_id(GrainWasmInstanceId raw) {
-    // Codec=Cst (C-struct based), see doc to use other codecs
-    return cst_encode_grain_wasm_instance_id(raw);
-  }
-
-  @protected
-  JSAny cst_encode_box_autoadd_grain_wasm_module_id(GrainWasmModuleId raw) {
-    // Codec=Cst (C-struct based), see doc to use other codecs
-    return cst_encode_grain_wasm_module_id(raw);
-  }
-
-  @protected
-  JSAny cst_encode_box_autoadd_grain_wasm_shared_memory(
-    GrainWasmSharedMemory raw,
-  ) {
-    // Codec=Cst (C-struct based), see doc to use other codecs
-    return cst_encode_grain_wasm_shared_memory(raw);
   }
 
   @protected
@@ -1037,6 +1037,39 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   }
 
   @protected
+  JSAny cst_encode_grain_wasm_instance_id(GrainWasmInstanceId raw) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return [cst_encode_u_32(raw.field0)].jsify()!;
+  }
+
+  @protected
+  JSAny cst_encode_grain_wasm_module_id(GrainWasmModuleId raw) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return [
+      cst_encode_u_32(raw.field0),
+      cst_encode_RustOpaque_CallStack(raw.field1),
+    ].jsify()!;
+  }
+
+  @protected
+  JSAny cst_encode_grain_wasm_shared_memory(GrainWasmSharedMemory raw) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return [cst_encode_RustOpaque_ArcRwLockSharedMemory(raw.field0)].jsify()!;
+  }
+
+  @protected
+  JSAny cst_encode_grain_wasmtime_features(GrainWasmtimeFeatures raw) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return [
+      cst_encode_String(raw.name),
+      cst_encode_String(raw.version),
+      cst_encode_bool(raw.isBrowser),
+      cst_encode_wasm_features(raw.supportedFeatures),
+      cst_encode_wasm_features(raw.defaultFeatures),
+    ].jsify()!;
+  }
+
+  @protected
   JSAny cst_encode_i_64(PlatformInt64 raw) {
     // Codec=Cst (C-struct based), see doc to use other codecs
     return castNativeBigInt(raw);
@@ -1126,6 +1159,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       cst_encode_opt_box_autoadd_bool(raw.bulkMemory),
       cst_encode_opt_box_autoadd_bool(raw.referenceTypes),
       cst_encode_opt_box_autoadd_bool(raw.consumeFuel),
+      cst_encode_opt_box_autoadd_bool(raw.epochInterruption),
+      cst_encode_opt_box_autoadd_i_64(raw.maxMemoryBytes),
       cst_encode_opt_box_autoadd_module_config_wasmi(raw.wasmi),
       cst_encode_opt_box_autoadd_module_config_wasmtime(raw.wasmtime),
     ].jsify()!;
@@ -1400,39 +1435,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   }
 
   @protected
-  JSAny cst_encode_grain_wasm_instance_id(GrainWasmInstanceId raw) {
-    // Codec=Cst (C-struct based), see doc to use other codecs
-    return [cst_encode_u_32(raw.field0)].jsify()!;
-  }
-
-  @protected
-  JSAny cst_encode_grain_wasm_module_id(GrainWasmModuleId raw) {
-    // Codec=Cst (C-struct based), see doc to use other codecs
-    return [
-      cst_encode_u_32(raw.field0),
-      cst_encode_RustOpaque_CallStack(raw.field1),
-    ].jsify()!;
-  }
-
-  @protected
-  JSAny cst_encode_grain_wasm_shared_memory(GrainWasmSharedMemory raw) {
-    // Codec=Cst (C-struct based), see doc to use other codecs
-    return [cst_encode_RustOpaque_ArcRwLockSharedMemory(raw.field0)].jsify()!;
-  }
-
-  @protected
-  JSAny cst_encode_grain_wasmtime_features(GrainWasmtimeFeatures raw) {
-    // Codec=Cst (C-struct based), see doc to use other codecs
-    return [
-      cst_encode_String(raw.name),
-      cst_encode_String(raw.version),
-      cst_encode_bool(raw.isBrowser),
-      cst_encode_wasm_features(raw.supportedFeatures),
-      cst_encode_wasm_features(raw.defaultFeatures),
-    ].jsify()!;
-  }
-
-  @protected
   JSAny cst_encode_wasm_val(WasmVal raw) {
     // Codec=Cst (C-struct based), see doc to use other codecs
     if (raw is WasmVal_i32) {
@@ -1635,6 +1637,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_grain_wasm_instance_id(
+    GrainWasmInstanceId self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_grain_wasm_module_id(
+    GrainWasmModuleId self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_grain_wasm_shared_memory(
+    GrainWasmSharedMemory self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_i_64(
     PlatformInt64 self,
     SseSerializer serializer,
@@ -1692,24 +1712,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_box_autoadd_grain_wasm_instance_id(
-    GrainWasmInstanceId self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_grain_wasm_module_id(
-    GrainWasmModuleId self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_grain_wasm_shared_memory(
-    GrainWasmSharedMemory self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_box_autoadd_wasm_val(WasmVal self, SseSerializer serializer);
 
   @protected
@@ -1753,6 +1755,30 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_global_ty(GlobalTy self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_grain_wasm_instance_id(
+    GrainWasmInstanceId self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_grain_wasm_module_id(
+    GrainWasmModuleId self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_grain_wasm_shared_memory(
+    GrainWasmSharedMemory self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_grain_wasmtime_features(
+    GrainWasmtimeFeatures self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_i_32(int self, SseSerializer serializer);
@@ -1974,30 +2000,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_wasm_features(WasmFeatures self, SseSerializer serializer);
 
   @protected
-  void sse_encode_grain_wasm_instance_id(
-    GrainWasmInstanceId self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_grain_wasm_module_id(
-    GrainWasmModuleId self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_grain_wasm_shared_memory(
-    GrainWasmSharedMemory self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_grain_wasmtime_features(
-    GrainWasmtimeFeatures self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_wasm_val(WasmVal self, SseSerializer serializer);
 
   @protected
@@ -2186,26 +2188,18 @@ class RustLibWire implements BaseWire {
       wasmModule.wire__crate__api__compiled_module_get_module_imports(that);
 
   JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
-  wire__crate__api__module_builder(
-    JSAny module,
-    int? num_threads,
-    JSAny? wasi_config,
-  ) => wasmModule.wire__crate__api__module_builder(
-    module,
-    num_threads,
-    wasi_config,
-  );
-
-  void wire__crate__api__parse_wat_format(NativePortType port_, String wat) =>
-      wasmModule.wire__crate__api__parse_wat_format(port_, wat);
-
-  JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
-  wire__crate__api__wasm_features_for_config(JSAny config) =>
-      wasmModule.wire__crate__api__wasm_features_for_config(config);
-
-  JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
   wire__crate__api__grain_wasm_instance_id_exports(JSAny that) =>
       wasmModule.wire__crate__api__grain_wasm_instance_id_exports(that);
+
+  JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
+  wire__crate__api__grain_wasm_instance_id_set_epoch_deadline_ticks(
+    JSAny that,
+    JSAny ticks,
+  ) => wasmModule
+      .wire__crate__api__grain_wasm_instance_id_set_epoch_deadline_ticks(
+        that,
+        ticks,
+      );
 
   JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
   wire__crate__api__grain_wasm_module_id_add_fuel(JSAny that, JSAny delta) =>
@@ -2493,6 +2487,16 @@ class RustLibWire implements BaseWire {
   );
 
   JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
+  wire__crate__api__grain_wasm_module_id_set_epoch_deadline_ticks(
+    JSAny that,
+    JSAny ticks,
+  ) => wasmModule
+      .wire__crate__api__grain_wasm_module_id_set_epoch_deadline_ticks(
+        that,
+        ticks,
+      );
+
+  JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
   wire__crate__api__grain_wasm_module_id_set_global_value(
     JSAny that,
     int global,
@@ -2616,6 +2620,28 @@ class RustLibWire implements BaseWire {
   JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
   wire__crate__api__grain_wasmtime_features() =>
       wasmModule.wire__crate__api__grain_wasmtime_features();
+
+  JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
+  wire__crate__api__module_builder(
+    JSAny module,
+    int? num_threads,
+    JSAny? wasi_config,
+    JSAny? epoch_tick_millis,
+    JSAny? max_memory_bytes,
+  ) => wasmModule.wire__crate__api__module_builder(
+    module,
+    num_threads,
+    wasi_config,
+    epoch_tick_millis,
+    max_memory_bytes,
+  );
+
+  void wire__crate__api__parse_wat_format(NativePortType port_, String wat) =>
+      wasmModule.wire__crate__api__parse_wat_format(port_, wat);
+
+  JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
+  wire__crate__api__wasm_features_for_config(JSAny config) =>
+      wasmModule.wire__crate__api__wasm_features_for_config(config);
 
   void rust_arc_increment_strong_count_RustOpaque_ArcRwLockSharedMemory(
     int ptr,
@@ -2778,22 +2804,13 @@ extension type RustLibWasmModule._(JSObject _) implements JSObject {
   wire__crate__api__compiled_module_get_module_imports(JSAny that);
 
   external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
-  wire__crate__api__module_builder(
-    JSAny module,
-    int? num_threads,
-    JSAny? wasi_config,
-  );
-
-  external void wire__crate__api__parse_wat_format(
-    NativePortType port_,
-    String wat,
-  );
-
-  external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
-  wire__crate__api__wasm_features_for_config(JSAny config);
-
-  external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
   wire__crate__api__grain_wasm_instance_id_exports(JSAny that);
+
+  external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
+  wire__crate__api__grain_wasm_instance_id_set_epoch_deadline_ticks(
+    JSAny that,
+    JSAny ticks,
+  );
 
   external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
   wire__crate__api__grain_wasm_module_id_add_fuel(JSAny that, JSAny delta);
@@ -2970,6 +2987,12 @@ extension type RustLibWasmModule._(JSObject _) implements JSObject {
   );
 
   external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
+  wire__crate__api__grain_wasm_module_id_set_epoch_deadline_ticks(
+    JSAny that,
+    JSAny ticks,
+  );
+
+  external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
   wire__crate__api__grain_wasm_module_id_set_global_value(
     JSAny that,
     int global,
@@ -3049,6 +3072,23 @@ extension type RustLibWasmModule._(JSObject _) implements JSObject {
 
   external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
   wire__crate__api__grain_wasmtime_features();
+
+  external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
+  wire__crate__api__module_builder(
+    JSAny module,
+    int? num_threads,
+    JSAny? wasi_config,
+    JSAny? epoch_tick_millis,
+    JSAny? max_memory_bytes,
+  );
+
+  external void wire__crate__api__parse_wat_format(
+    NativePortType port_,
+    String wat,
+  );
+
+  external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
+  wire__crate__api__wasm_features_for_config(JSAny config);
 
   external void
   rust_arc_increment_strong_count_RustOpaque_ArcRwLockSharedMemory(int ptr);

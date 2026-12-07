@@ -10,20 +10,24 @@ import 'lib.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'types.dart';
 
-// These functions are ignored because they are not marked as `pub`: `STORE`, `_create_function`, `default_val`, `execute_function`, `make_wasi_ctx`, `map_function`, `new`, `with_module_mut`, `with_module`
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `FunctionChannels`, `GlobalState`, `HostFunction`, `ModuleIOWriter`, `StoreState`, `WasmiModuleImpl`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `flush`, `fmt`, `fmt`, `from`, `from`, `from`, `write`
+// These functions are ignored because they are not marked as `pub`: `ACTIVE_CALLS`, `STORE`, `_create_function`, `call_guest`, `current_module_id`, `default_val`, `execute_function`, `install`, `is_reentrant`, `lent_store_context`, `lock_instance`, `make_wasi_ctx`, `map_function`, `new`, `registry_get`, `start`, `with_module_mut`, `with_module`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `ActiveCallGuard`, `ActiveCall`, `EpochTicker`, `FunctionChannels`, `HostFunction`, `LendStoreGuard`, `MemoryLimiter`, `ModuleIOWriter`, `StoreState`, `WasmiModuleImpl`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `drop`, `drop`, `drop`, `flush`, `fmt`, `fmt`, `from`, `from`, `from`, `memory_growing`, `table_growing`, `write`
 // These functions are ignored (category: IgnoreBecauseNotAllowedOwner): `to_i64`, `to_i64`, `to_i64`, `to_i64`, `to_i64`, `to_i64`, `to_i64`, `to_i64`
-// These functions are ignored (category: IgnoreBecauseOwnerTyShouldIgnore): `default`, `default`
+// These functions are ignored (category: IgnoreBecauseOwnerTyShouldIgnore): `default`
 
 GrainWasmModuleId moduleBuilder({
   required CompiledModule module,
   int? numThreads,
   WasiConfigNative? wasiConfig,
+  PlatformInt64? epochTickMillis,
+  PlatformInt64? maxMemoryBytes,
 }) => RustLib.instance.api.crateApiModuleBuilder(
   module: module,
   numThreads: numThreads,
   wasiConfig: wasiConfig,
+  epochTickMillis: epochTickMillis,
+  maxMemoryBytes: maxMemoryBytes,
 );
 
 Future<Uint8List> parseWatFormat({required String wat}) =>
@@ -48,7 +52,7 @@ CompiledModule compileWasmSync({
 WasmFeatures wasmFeaturesForConfig({required ModuleConfig config}) =>
     RustLib.instance.api.crateApiWasmFeaturesForConfig(config: config);
 
-GrainWasmtimeFeatures wasmRuntimeFeatures() =>
+GrainWasmtimeFeatures grainWasmtimeFeatures() =>
     RustLib.instance.api.crateApiGrainWasmtimeFeatures();
 
 abstract class Num {
@@ -91,6 +95,19 @@ class GrainWasmInstanceId {
   List<ModuleExportValue> exports() =>
       RustLib.instance.api.crateApiGrainWasmInstanceIdExports(that: this);
 
+  /// Sets how many further epoch ticks this instance may run before a wasm
+  /// trap (v1 stage 1). The host calls this before every synchronous guest
+  /// call because, with epoch interruption enabled, the default deadline of
+  /// 0 traps immediately.
+  ///
+  /// Epoch interruption is off for instances created without a ticker; the
+  /// call is then a cheap no-op.
+  void setEpochDeadlineTicks({required PlatformInt64 ticks}) =>
+      RustLib.instance.api.crateApiGrainWasmInstanceIdSetEpochDeadlineTicks(
+        that: this,
+        ticks: ticks,
+      );
+
   @override
   int get hashCode => field0.hashCode;
 
@@ -102,6 +119,12 @@ class GrainWasmInstanceId {
           field0 == other.field0;
 }
 
+/// Process-local handle to one instantiated module.
+///
+/// The field order must stay `(u32, RustOpaque<CallStack>)` because the Dart
+/// bindings (frb-generated, not regenerated in stage 0.9) still deserialize a
+/// `(int, CallStack)` tuple. The `CallStack` slot is now only an inert tag:
+/// nothing is pushed into it any more, so it carries no `Store` borrow.
 class GrainWasmModuleId {
   final int field0;
   final CallStack field1;
@@ -281,6 +304,18 @@ class GrainWasmModuleId {
     offset: offset,
     bytes: bytes,
   );
+
+  /// Sets how many further epoch ticks the current instance may run before a
+  /// wasm trap (v1 stage 1). The host calls this before every synchronous
+  /// guest call because the default deadline traps immediately once epoch
+  /// interruption is enabled.
+  ///
+  /// Re-entrant calls (from a host callback) reuse the outer call's deadline
+  /// and must not touch the store here.
+  void setEpochDeadlineTicks({required PlatformInt64 ticks}) => RustLib
+      .instance
+      .api
+      .crateApiGrainWasmModuleIdSetEpochDeadlineTicks(that: this, ticks: ticks);
 
   void setGlobalValue({required Global global, required WasmVal value}) =>
       RustLib.instance.api.crateApiGrainWasmModuleIdSetGlobalValue(

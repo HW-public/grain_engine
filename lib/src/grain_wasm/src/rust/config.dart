@@ -27,6 +27,55 @@ class EnvVariable {
           value == other.value;
 }
 
+class GrainWasmtimeFeatures {
+  /// The name of the runtime.
+  /// For example, "wasmi" or "wasmtime".
+  final String name;
+
+  /// The version of the runtime.
+  /// For example, "0.31.0" or "14.0.4".
+  final String version;
+
+  /// Is `true` if the runtime is the one provided by the browser.
+  final bool isBrowser;
+
+  /// The features supported by the runtime.
+  final WasmFeatures supportedFeatures;
+
+  /// The default features of the runtime.
+  /// If a feature is supported, but it is not enable by default,
+  /// then it must be enabled manually, perhaps with [ModuleConfig],
+  /// and it may be experimental.
+  final WasmFeatures defaultFeatures;
+
+  const GrainWasmtimeFeatures({
+    required this.name,
+    required this.version,
+    required this.isBrowser,
+    required this.supportedFeatures,
+    required this.defaultFeatures,
+  });
+
+  @override
+  int get hashCode =>
+      name.hashCode ^
+      version.hashCode ^
+      isBrowser.hashCode ^
+      supportedFeatures.hashCode ^
+      defaultFeatures.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is GrainWasmtimeFeatures &&
+          runtimeType == other.runtimeType &&
+          name == other.name &&
+          version == other.version &&
+          isBrowser == other.isBrowser &&
+          supportedFeatures == other.supportedFeatures &&
+          defaultFeatures == other.defaultFeatures;
+}
+
 class ModuleConfig {
   /// Is `true` if the [`multi-value`] Wasm proposal is enabled.
   final bool? multiValue;
@@ -40,6 +89,20 @@ class ModuleConfig {
   /// Is `true` if executions shall consume fuel.
   final bool? consumeFuel;
 
+  /// Enables epoch-based interruption (wasmtime only; wasmi has no epoch and
+  /// keeps fuel as its only interruption mechanism).
+  ///
+  /// Enabling this makes the engine instrument guest code with epoch checks,
+  /// so a host-side ticker can interrupt long-running calls by time instead
+  /// of by instruction count.
+  final bool? epochInterruption;
+
+  /// Per-instance linear-memory quota in bytes (default 16 MiB when absent).
+  ///
+  /// Enforced via the backend `ResourceLimiter`: a guest `memory.grow` past
+  /// the quota fails (trap on the guest side) instead of growing unbounded.
+  final PlatformInt64? maxMemoryBytes;
+
   /// Configuration specific to the wasmi runtime
   final ModuleConfigWasmi? wasmi;
 
@@ -51,6 +114,8 @@ class ModuleConfig {
     this.bulkMemory,
     this.referenceTypes,
     this.consumeFuel,
+    this.epochInterruption,
+    this.maxMemoryBytes,
     this.wasmi,
     this.wasmtime,
   });
@@ -61,6 +126,8 @@ class ModuleConfig {
       bulkMemory.hashCode ^
       referenceTypes.hashCode ^
       consumeFuel.hashCode ^
+      epochInterruption.hashCode ^
+      maxMemoryBytes.hashCode ^
       wasmi.hashCode ^
       wasmtime.hashCode;
 
@@ -73,6 +140,8 @@ class ModuleConfig {
           bulkMemory == other.bulkMemory &&
           referenceTypes == other.referenceTypes &&
           consumeFuel == other.consumeFuel &&
+          epochInterruption == other.epochInterruption &&
+          maxMemoryBytes == other.maxMemoryBytes &&
           wasmi == other.wasmi &&
           wasmtime == other.wasmtime;
 }
@@ -510,55 +579,6 @@ class WasmFeatures {
           garbageCollection == other.garbageCollection &&
           typeReflection == other.typeReflection &&
           wasiFeatures == other.wasiFeatures;
-}
-
-class GrainWasmtimeFeatures {
-  /// The name of the runtime.
-  /// For example, "wasmi" or "wasmtime".
-  final String name;
-
-  /// The version of the runtime.
-  /// For example, "0.31.0" or "14.0.4".
-  final String version;
-
-  /// Is `true` if the runtime is the one provided by the browser.
-  final bool isBrowser;
-
-  /// The features supported by the runtime.
-  final WasmFeatures supportedFeatures;
-
-  /// The default features of the runtime.
-  /// If a feature is supported, but it is not enable by default,
-  /// then it must be enabled manually, perhaps with [ModuleConfig],
-  /// and it may be experimental.
-  final WasmFeatures defaultFeatures;
-
-  const GrainWasmtimeFeatures({
-    required this.name,
-    required this.version,
-    required this.isBrowser,
-    required this.supportedFeatures,
-    required this.defaultFeatures,
-  });
-
-  @override
-  int get hashCode =>
-      name.hashCode ^
-      version.hashCode ^
-      isBrowser.hashCode ^
-      supportedFeatures.hashCode ^
-      defaultFeatures.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is GrainWasmtimeFeatures &&
-          runtimeType == other.runtimeType &&
-          name == other.name &&
-          version == other.version &&
-          isBrowser == other.isBrowser &&
-          supportedFeatures == other.supportedFeatures &&
-          defaultFeatures == other.defaultFeatures;
 }
 
 /// https://docs.wasmtime.dev/stability-wasi-proposals-support.html

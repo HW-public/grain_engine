@@ -100,12 +100,56 @@ class GrainPlugin implements SourceProvider {
 
   static const int guestHandleBase = 0x40000000;
 
+  /// Default epoch ticker period (ms) when [epochInterruption] is enabled:
+  /// the host bumps the epoch this often, so a deadline expressed in ticks is
+  /// accurate to roughly this interval (v1 §10.2: coarse-grained, not exact).
+  static const int kDefaultEpochTickMillis = 100;
+
+  /// Guest-call epoch budget: 30 s worth of ticks by default. Callers that
+  /// need a tighter budget pass [epochTicksPerCall] to [instantiate] or call
+  /// [setGuestCallBudget] later.
+  int? _epochTicksPerCall;
+
+  /// Tightens (or restores) the epoch budget for subsequent guest calls.
+  ///
+  /// [budget] is the wall-clock allowance per call; it is converted to epoch
+  /// ticks with the ticker period chosen at [instantiate] time. A null budget
+  /// restores the default (30 s). No-op when epoch interruption is disabled.
+  ///
+  /// The deadline is pushed to the instance immediately so it also applies to
+  /// raw exported function calls that bypass the host's own `_guard`.
+  void setGuestCallBudget(Duration? budget) {
+    final current = _epochTicksPerCall;
+    if (current == null) return;
+    final tick = _epochTickMillis ?? kDefaultEpochTickMillis;
+    final ms = budget?.inMilliseconds;
+    final ticks = ms == null
+        ? (30000 ~/ tick).clamp(1, 1 << 20)
+        : (ms ~/ tick).clamp(1, 1 << 20);
+    _epochTicksPerCall = ticks;
+    try {
+      instance.setEpochDeadlineTicks(ticks);
+    } catch (_) {
+      // Deadline push is best-effort; the next `_guard` retries it.
+    }
+  }
+
+  /// Ticker period chosen at instantiate time (null = epoch disabled).
+  int? _epochTickMillis;
+
   /// Compiles and instantiates a plugin with the grain imports wired up.
   ///
   /// 沙箱选项（默认全部关闭，由宿主显式开启）：
   /// - [consumeFuel]：启用燃料计量；[fuelAmount] 为实例初始预算（累计制，
   ///   烧完后续调用全部 trap）；[perCallFuel] 为每次 latest/search 调用
   ///   前自动充值，实现「单次调用燃料上限」语义。
+  /// - [permission]：v1 权限声明（metadata.permissions）；非 null 时按三元组
+  ///   放行 HTTP，未声明的模型走 [allowedHosts] 兼容路径。
+  /// - [epochInterruption]：按**时间**中断（v1 阶段 1）。开启后每次同步
+  ///   guest 调用前设置 deadline（[epochTickMillis] × 期望秒数），死循环
+  ///   在 deadline 附近被 trap，不再依赖燃料耗尽。
+  /// - [maxMemoryBytes]：单实例线性内存配额（默认 16 MiB），超出即
+  ///   `memory.grow` 失败。
   /// - [allowedHosts]：非空时插件 HTTP 请求仅允许这些主机（防 SSRF 借道
   ///   访问内网）；null 则不限制（插件模型默认可达任意地址，见 SECURITY.md）。
   /// - [logger]：该插件的日志接收器（默认 [DefaultGrainLogger]）；无论注入
@@ -115,6 +159,9 @@ class GrainPlugin implements SourceProvider {
     bool consumeFuel = false,
     int? fuelAmount,
     int? perCallFuel,
+    bool epochInterruption = false,
+    int? epochTickMillis,
+    int? maxMemoryBytes,
     Set<String>? allowedHosts,
     GrainLogger? logger,
   }) async {
@@ -131,9 +178,17 @@ class GrainPlugin implements SourceProvider {
 
     final module = await compileWasmModule(
       bytes,
-      config: ModuleConfig(consumeFuel: consumeFuel),
+      config: ModuleConfig(
+        consumeFuel: consumeFuel,
+        epochInterruption: epochInterruption,
+      ),
     );
-    final builder = module.builder();
+    final builder = module.builder(
+      epochTickMillis: epochInterruption
+          ? (epochTickMillis ?? kDefaultEpochTickMillis)
+          : null,
+      maxMemoryBytes: maxMemoryBytes,
+    );
 
     // 只注册模块实际声明的 import（如 panic_test 不引用 grain 模块）。
     final declared = module
@@ -319,6 +374,12 @@ class GrainPlugin implements SourceProvider {
       allowedHosts: allowedHosts,
       logger: logger ?? DefaultGrainLogger(),
     );
+    if (epochInterruption) {
+      final tick = epochTickMillis ?? kDefaultEpochTickMillis;
+      plugin._epochTickMillis = tick;
+      // 30 s of ticks per guest call, matching the native default.
+      plugin._epochTicksPerCall = (30000 ~/ tick).clamp(1, 1 << 20);
+    }
     return plugin;
   }
 
@@ -365,10 +426,22 @@ class GrainPlugin implements SourceProvider {
     }
   }
 
-  /// 包装 guest 导出调用：trap（含 fuel 耗尽）记录进日志环后**包装成**
-  /// [SandboxError] 抛出（`docs/abi.md`：trap 不走错误信封，由宿主侧包装）。
-  /// 已是 [GrainException] 的异常原样透传，避免二次包装。
+  /// 包装 guest 导出调用：trap（含 fuel 耗尽、epoch deadline）记录进日志环后
+  /// **包装成** [SandboxError] 抛出（`docs/abi.md`：trap 不走错误信封，由宿主
+  /// 侧包装）。已是 [GrainException] 的异常原样透传，避免二次包装。
+  ///
+  /// 这里是 v1 阶段 1 的统一 deadline 入口（§16.3）：所有同步 guest 调用
+  /// （含 take_result / free_result / metadata_json）都必须经过它，否则启用
+  /// epoch 后默认 deadline=0 会立即 trap。
   R _guard<R>(String what, R Function() call) {
+    final ticks = _epochTicksPerCall;
+    if (ticks != null) {
+      try {
+        instance.setEpochDeadlineTicks(ticks);
+      } catch (e) {
+        _record(3, 'set epoch deadline failed on $what', error: e);
+      }
+    }
     try {
       return call();
     } catch (e) {

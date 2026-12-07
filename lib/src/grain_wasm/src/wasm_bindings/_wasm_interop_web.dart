@@ -190,6 +190,8 @@ class _WasmModule extends WasmModule {
   WasmInstanceBuilder builder({
     WasiConfig? wasiConfig,
     WorkersConfig? workersConfig,
+    int? epochTickMillis,
+    int? maxMemoryBytes,
   }) {
     _WASI? wasi;
     if (wasiConfig != null) {

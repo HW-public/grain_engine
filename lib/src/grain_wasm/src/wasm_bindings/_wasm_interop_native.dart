@@ -29,7 +29,7 @@ final _noReturnPlaceholder = Object();
 bool isVoidReturn(dynamic value) => identical(value, _noReturnPlaceholder);
 
 Future<GrainWasmtimeFeatures> wasmRuntimeFeatures() async =>
-    api.wasmRuntimeFeatures();
+    api.grainWasmtimeFeatures();
 
 Future<WasmModule> compileWasmModule(
   Uint8List bytes, {
@@ -67,13 +67,22 @@ class _WasmModule extends WasmModule {
   WasmInstanceBuilder builder({
     WasiConfig? wasiConfig,
     WorkersConfig? workersConfig,
+    int? epochTickMillis,
+    int? maxMemoryBytes,
   }) {
     final builder = api.moduleBuilder(
       module: module,
       wasiConfig: wasiConfig,
       numThreads: workersConfig?.numberOfWorkers,
+      epochTickMillis: epochTickMillis,
+      maxMemoryBytes: maxMemoryBytes,
     );
-    return _Builder(this, builder, wasiConfig);
+    return _Builder(
+      this,
+      builder,
+      wasiConfig,
+      epochTickMillis: epochTickMillis,
+    );
   }
 
   @override
@@ -391,10 +400,14 @@ class _Builder extends WasmInstanceBuilder {
   final WasiConfig? wasiConfig;
   final _WasmInstanceFuel? _fuel;
 
-  _Builder(this.module, this.mod, this.wasiConfig)
+  _Builder(this.module, this.mod, this.wasiConfig, {int? epochTickMillis})
     : _fuel = (module.config.consumeFuel ?? false)
           ? _WasmInstanceFuel(mod)
-          : null;
+          : null {
+    // `epochTickMillis` is consumed natively by `moduleBuilder`; keep the
+    // parameter so the abstract signature stays uniform across backends.
+    assert(epochTickMillis == null || epochTickMillis > 0);
+  }
 
   @override
   WasmGlobal createGlobal(WasmValue value, {required bool mutable}) {
@@ -550,6 +563,10 @@ class _Instance extends WasmInstance {
   final _Builder builder;
   @override
   _WasmModule get module => builder.module;
+
+  @override
+  void setEpochDeadlineTicks(int ticks) =>
+      instance.setEpochDeadlineTicks(ticks: ticks);
 
   @override
   late final Map<String, WasmExternal> exports;

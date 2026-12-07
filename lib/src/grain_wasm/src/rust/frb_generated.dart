@@ -68,12 +68,12 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.12.0';
 
   @override
-  int get rustContentHash => -2022900974;
+  int get rustContentHash => -1061296530;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
         stem: 'grain_wasm_dart',
-        ioDirectory: 'native/target/release/',
+        ioDirectory: 'native/runtime/target/release/',
         webPrefix: 'pkg/',
         wasmBindgenName: 'wasm_bindgen',
       );
@@ -176,18 +176,13 @@ abstract class RustLibApi extends BaseApi {
     required CompiledModule that,
   });
 
-  GrainWasmModuleId crateApiModuleBuilder({
-    required CompiledModule module,
-    int? numThreads,
-    WasiConfigNative? wasiConfig,
-  });
-
-  Future<Uint8List> crateApiParseWatFormat({required String wat});
-
-  WasmFeatures crateApiWasmFeaturesForConfig({required ModuleConfig config});
-
   List<ModuleExportValue> crateApiGrainWasmInstanceIdExports({
     required GrainWasmInstanceId that,
+  });
+
+  void crateApiGrainWasmInstanceIdSetEpochDeadlineTicks({
+    required GrainWasmInstanceId that,
+    required PlatformInt64 ticks,
   });
 
   void crateApiGrainWasmModuleIdAddFuel({
@@ -349,6 +344,11 @@ abstract class RustLibApi extends BaseApi {
     required BigInt bytes,
   });
 
+  void crateApiGrainWasmModuleIdSetEpochDeadlineTicks({
+    required GrainWasmModuleId that,
+    required PlatformInt64 ticks,
+  });
+
   void crateApiGrainWasmModuleIdSetGlobalValue({
     required GrainWasmModuleId that,
     required Global global,
@@ -424,6 +424,18 @@ abstract class RustLibApi extends BaseApi {
   });
 
   GrainWasmtimeFeatures crateApiGrainWasmtimeFeatures();
+
+  GrainWasmModuleId crateApiModuleBuilder({
+    required CompiledModule module,
+    int? numThreads,
+    WasiConfigNative? wasiConfig,
+    PlatformInt64? epochTickMillis,
+    PlatformInt64? maxMemoryBytes,
+  });
+
+  Future<Uint8List> crateApiParseWatFormat({required String wat});
+
+  WasmFeatures crateApiWasmFeaturesForConfig({required ModuleConfig config});
 
   RustArcIncrementStrongCountFnType
   get rust_arc_increment_strong_count_ArcRwLockSharedMemory;
@@ -1012,83 +1024,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  GrainWasmModuleId crateApiModuleBuilder({
-    required CompiledModule module,
-    int? numThreads,
-    WasiConfigNative? wasiConfig,
-  }) {
-    return handler.executeSync(
-      SyncTask(
-        callFfi: () {
-          var arg0 = cst_encode_box_autoadd_compiled_module(module);
-          var arg1 = cst_encode_opt_box_autoadd_u_32(numThreads);
-          var arg2 = cst_encode_opt_box_autoadd_wasi_config_native(wasiConfig);
-          return wire.wire__crate__api__module_builder(arg0, arg1, arg2);
-        },
-        codec: DcoCodec(
-          decodeSuccessData: dco_decode_grain_wasm_module_id,
-          decodeErrorData: dco_decode_AnyhowException,
-        ),
-        constMeta: kCrateApiModuleBuilderConstMeta,
-        argValues: [module, numThreads, wasiConfig],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateApiModuleBuilderConstMeta => const TaskConstMeta(
-    debugName: "module_builder",
-    argNames: ["module", "numThreads", "wasiConfig"],
-  );
-
-  @override
-  Future<Uint8List> crateApiParseWatFormat({required String wat}) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          var arg0 = cst_encode_String(wat);
-          return wire.wire__crate__api__parse_wat_format(port_, arg0);
-        },
-        codec: DcoCodec(
-          decodeSuccessData: dco_decode_list_prim_u_8_strict,
-          decodeErrorData: dco_decode_AnyhowException,
-        ),
-        constMeta: kCrateApiParseWatFormatConstMeta,
-        argValues: [wat],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateApiParseWatFormatConstMeta =>
-      const TaskConstMeta(debugName: "parse_wat_format", argNames: ["wat"]);
-
-  @override
-  WasmFeatures crateApiWasmFeaturesForConfig({required ModuleConfig config}) {
-    return handler.executeSync(
-      SyncTask(
-        callFfi: () {
-          var arg0 = cst_encode_box_autoadd_module_config(config);
-          return wire.wire__crate__api__wasm_features_for_config(arg0);
-        },
-        codec: DcoCodec(
-          decodeSuccessData: dco_decode_wasm_features,
-          decodeErrorData: null,
-        ),
-        constMeta: kCrateApiWasmFeaturesForConfigConstMeta,
-        argValues: [config],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateApiWasmFeaturesForConfigConstMeta =>
-      const TaskConstMeta(
-        debugName: "wasm_features_for_config",
-        argNames: ["config"],
-      );
-
-  @override
   List<ModuleExportValue> crateApiGrainWasmInstanceIdExports({
     required GrainWasmInstanceId that,
   }) {
@@ -1113,6 +1048,40 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(
         debugName: "grain_wasm_instance_id_exports",
         argNames: ["that"],
+      );
+
+  @override
+  void crateApiGrainWasmInstanceIdSetEpochDeadlineTicks({
+    required GrainWasmInstanceId that,
+    required PlatformInt64 ticks,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          var arg0 = cst_encode_box_autoadd_grain_wasm_instance_id(that);
+          var arg1 = cst_encode_i_64(ticks);
+          return wire
+              .wire__crate__api__grain_wasm_instance_id_set_epoch_deadline_ticks(
+                arg0,
+                arg1,
+              );
+        },
+        codec: DcoCodec(
+          decodeSuccessData: dco_decode_unit,
+          decodeErrorData: dco_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGrainWasmInstanceIdSetEpochDeadlineTicksConstMeta,
+        argValues: [that, ticks],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta
+  get kCrateApiGrainWasmInstanceIdSetEpochDeadlineTicksConstMeta =>
+      const TaskConstMeta(
+        debugName: "grain_wasm_instance_id_set_epoch_deadline_ticks",
+        argNames: ["that", "ticks"],
       );
 
   @override
@@ -2111,6 +2080,39 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  void crateApiGrainWasmModuleIdSetEpochDeadlineTicks({
+    required GrainWasmModuleId that,
+    required PlatformInt64 ticks,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          var arg0 = cst_encode_box_autoadd_grain_wasm_module_id(that);
+          var arg1 = cst_encode_i_64(ticks);
+          return wire
+              .wire__crate__api__grain_wasm_module_id_set_epoch_deadline_ticks(
+                arg0,
+                arg1,
+              );
+        },
+        codec: DcoCodec(
+          decodeSuccessData: dco_decode_unit,
+          decodeErrorData: dco_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGrainWasmModuleIdSetEpochDeadlineTicksConstMeta,
+        argValues: [that, ticks],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGrainWasmModuleIdSetEpochDeadlineTicksConstMeta =>
+      const TaskConstMeta(
+        debugName: "grain_wasm_module_id_set_epoch_deadline_ticks",
+        argNames: ["that", "ticks"],
+      );
+
+  @override
   void crateApiGrainWasmModuleIdSetGlobalValue({
     required GrainWasmModuleId that,
     required Global global,
@@ -2595,6 +2597,105 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiGrainWasmtimeFeaturesConstMeta =>
       const TaskConstMeta(debugName: "grain_wasmtime_features", argNames: []);
 
+  @override
+  GrainWasmModuleId crateApiModuleBuilder({
+    required CompiledModule module,
+    int? numThreads,
+    WasiConfigNative? wasiConfig,
+    PlatformInt64? epochTickMillis,
+    PlatformInt64? maxMemoryBytes,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          var arg0 = cst_encode_box_autoadd_compiled_module(module);
+          var arg1 = cst_encode_opt_box_autoadd_u_32(numThreads);
+          var arg2 = cst_encode_opt_box_autoadd_wasi_config_native(wasiConfig);
+          var arg3 = cst_encode_opt_box_autoadd_i_64(epochTickMillis);
+          var arg4 = cst_encode_opt_box_autoadd_i_64(maxMemoryBytes);
+          return wire.wire__crate__api__module_builder(
+            arg0,
+            arg1,
+            arg2,
+            arg3,
+            arg4,
+          );
+        },
+        codec: DcoCodec(
+          decodeSuccessData: dco_decode_grain_wasm_module_id,
+          decodeErrorData: dco_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiModuleBuilderConstMeta,
+        argValues: [
+          module,
+          numThreads,
+          wasiConfig,
+          epochTickMillis,
+          maxMemoryBytes,
+        ],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiModuleBuilderConstMeta => const TaskConstMeta(
+    debugName: "module_builder",
+    argNames: [
+      "module",
+      "numThreads",
+      "wasiConfig",
+      "epochTickMillis",
+      "maxMemoryBytes",
+    ],
+  );
+
+  @override
+  Future<Uint8List> crateApiParseWatFormat({required String wat}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          var arg0 = cst_encode_String(wat);
+          return wire.wire__crate__api__parse_wat_format(port_, arg0);
+        },
+        codec: DcoCodec(
+          decodeSuccessData: dco_decode_list_prim_u_8_strict,
+          decodeErrorData: dco_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiParseWatFormatConstMeta,
+        argValues: [wat],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiParseWatFormatConstMeta =>
+      const TaskConstMeta(debugName: "parse_wat_format", argNames: ["wat"]);
+
+  @override
+  WasmFeatures crateApiWasmFeaturesForConfig({required ModuleConfig config}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          var arg0 = cst_encode_box_autoadd_module_config(config);
+          return wire.wire__crate__api__wasm_features_for_config(arg0);
+        },
+        codec: DcoCodec(
+          decodeSuccessData: dco_decode_wasm_features,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWasmFeaturesForConfigConstMeta,
+        argValues: [config],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWasmFeaturesForConfigConstMeta =>
+      const TaskConstMeta(
+        debugName: "wasm_features_for_config",
+        argNames: ["config"],
+      );
+
   RustArcIncrementStrongCountFnType
   get rust_arc_increment_strong_count_ArcRwLockSharedMemory =>
       wire.rust_arc_increment_strong_count_RustOpaque_ArcRwLockSharedMemory;
@@ -2795,6 +2896,28 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  GrainWasmInstanceId dco_decode_box_autoadd_grain_wasm_instance_id(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_grain_wasm_instance_id(raw);
+  }
+
+  @protected
+  GrainWasmModuleId dco_decode_box_autoadd_grain_wasm_module_id(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_grain_wasm_module_id(raw);
+  }
+
+  @protected
+  GrainWasmSharedMemory dco_decode_box_autoadd_grain_wasm_shared_memory(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_grain_wasm_shared_memory(raw);
+  }
+
+  @protected
   PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_i_64(raw);
@@ -2860,28 +2983,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   WasiStackLimits dco_decode_box_autoadd_wasi_stack_limits(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_wasi_stack_limits(raw);
-  }
-
-  @protected
-  GrainWasmInstanceId dco_decode_box_autoadd_grain_wasm_instance_id(
-    dynamic raw,
-  ) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return dco_decode_grain_wasm_instance_id(raw);
-  }
-
-  @protected
-  GrainWasmModuleId dco_decode_box_autoadd_grain_wasm_module_id(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return dco_decode_grain_wasm_module_id(raw);
-  }
-
-  @protected
-  GrainWasmSharedMemory dco_decode_box_autoadd_grain_wasm_shared_memory(
-    dynamic raw,
-  ) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return dco_decode_grain_wasm_shared_memory(raw);
   }
 
   @protected
@@ -3021,6 +3122,53 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  GrainWasmInstanceId dco_decode_grain_wasm_instance_id(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 1)
+      throw Exception('unexpected arr length: expect 1 but see ${arr.length}');
+    return GrainWasmInstanceId(field0: dco_decode_u_32(arr[0]));
+  }
+
+  @protected
+  GrainWasmModuleId dco_decode_grain_wasm_module_id(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return GrainWasmModuleId(
+      field0: dco_decode_u_32(arr[0]),
+      field1: dco_decode_RustOpaque_CallStack(arr[1]),
+    );
+  }
+
+  @protected
+  GrainWasmSharedMemory dco_decode_grain_wasm_shared_memory(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 1)
+      throw Exception('unexpected arr length: expect 1 but see ${arr.length}');
+    return GrainWasmSharedMemory(
+      field0: dco_decode_RustOpaque_ArcRwLockSharedMemory(arr[0]),
+    );
+  }
+
+  @protected
+  GrainWasmtimeFeatures dco_decode_grain_wasmtime_features(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return GrainWasmtimeFeatures(
+      name: dco_decode_String(arr[0]),
+      version: dco_decode_String(arr[1]),
+      isBrowser: dco_decode_bool(arr[2]),
+      supportedFeatures: dco_decode_wasm_features(arr[3]),
+      defaultFeatures: dco_decode_wasm_features(arr[4]),
+    );
+  }
+
+  @protected
   int dco_decode_i_32(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as int;
@@ -3115,15 +3263,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ModuleConfig dco_decode_module_config(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 6)
-      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
     return ModuleConfig(
       multiValue: dco_decode_opt_box_autoadd_bool(arr[0]),
       bulkMemory: dco_decode_opt_box_autoadd_bool(arr[1]),
       referenceTypes: dco_decode_opt_box_autoadd_bool(arr[2]),
       consumeFuel: dco_decode_opt_box_autoadd_bool(arr[3]),
-      wasmi: dco_decode_opt_box_autoadd_module_config_wasmi(arr[4]),
-      wasmtime: dco_decode_opt_box_autoadd_module_config_wasmtime(arr[5]),
+      epochInterruption: dco_decode_opt_box_autoadd_bool(arr[4]),
+      maxMemoryBytes: dco_decode_opt_box_autoadd_i_64(arr[5]),
+      wasmi: dco_decode_opt_box_autoadd_module_config_wasmi(arr[6]),
+      wasmtime: dco_decode_opt_box_autoadd_module_config_wasmtime(arr[7]),
     );
   }
 
@@ -3473,53 +3623,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  GrainWasmInstanceId dco_decode_grain_wasm_instance_id(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    final arr = raw as List<dynamic>;
-    if (arr.length != 1)
-      throw Exception('unexpected arr length: expect 1 but see ${arr.length}');
-    return GrainWasmInstanceId(field0: dco_decode_u_32(arr[0]));
-  }
-
-  @protected
-  GrainWasmModuleId dco_decode_grain_wasm_module_id(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    final arr = raw as List<dynamic>;
-    if (arr.length != 2)
-      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
-    return GrainWasmModuleId(
-      field0: dco_decode_u_32(arr[0]),
-      field1: dco_decode_RustOpaque_CallStack(arr[1]),
-    );
-  }
-
-  @protected
-  GrainWasmSharedMemory dco_decode_grain_wasm_shared_memory(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    final arr = raw as List<dynamic>;
-    if (arr.length != 1)
-      throw Exception('unexpected arr length: expect 1 but see ${arr.length}');
-    return GrainWasmSharedMemory(
-      field0: dco_decode_RustOpaque_ArcRwLockSharedMemory(arr[0]),
-    );
-  }
-
-  @protected
-  GrainWasmtimeFeatures dco_decode_grain_wasmtime_features(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    final arr = raw as List<dynamic>;
-    if (arr.length != 5)
-      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
-    return GrainWasmtimeFeatures(
-      name: dco_decode_String(arr[0]),
-      version: dco_decode_String(arr[1]),
-      isBrowser: dco_decode_bool(arr[2]),
-      supportedFeatures: dco_decode_wasm_features(arr[3]),
-      defaultFeatures: dco_decode_wasm_features(arr[4]),
-    );
-  }
-
-  @protected
   WasmVal dco_decode_wasm_val(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     switch (raw[0]) {
@@ -3733,6 +3836,30 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  GrainWasmInstanceId sse_decode_box_autoadd_grain_wasm_instance_id(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_grain_wasm_instance_id(deserializer));
+  }
+
+  @protected
+  GrainWasmModuleId sse_decode_box_autoadd_grain_wasm_module_id(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_grain_wasm_module_id(deserializer));
+  }
+
+  @protected
+  GrainWasmSharedMemory sse_decode_box_autoadd_grain_wasm_shared_memory(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_grain_wasm_shared_memory(deserializer));
+  }
+
+  @protected
   PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_i_64(deserializer));
@@ -3806,30 +3933,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_wasi_stack_limits(deserializer));
-  }
-
-  @protected
-  GrainWasmInstanceId sse_decode_box_autoadd_grain_wasm_instance_id(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    return (sse_decode_grain_wasm_instance_id(deserializer));
-  }
-
-  @protected
-  GrainWasmModuleId sse_decode_box_autoadd_grain_wasm_module_id(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    return (sse_decode_grain_wasm_module_id(deserializer));
-  }
-
-  @protected
-  GrainWasmSharedMemory sse_decode_box_autoadd_grain_wasm_shared_memory(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    return (sse_decode_grain_wasm_shared_memory(deserializer));
   }
 
   @protected
@@ -3965,6 +4068,53 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_value = sse_decode_value_ty(deserializer);
     var var_mutable = sse_decode_bool(deserializer);
     return GlobalTy(value: var_value, mutable: var_mutable);
+  }
+
+  @protected
+  GrainWasmInstanceId sse_decode_grain_wasm_instance_id(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_field0 = sse_decode_u_32(deserializer);
+    return GrainWasmInstanceId(field0: var_field0);
+  }
+
+  @protected
+  GrainWasmModuleId sse_decode_grain_wasm_module_id(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_field0 = sse_decode_u_32(deserializer);
+    var var_field1 = sse_decode_RustOpaque_CallStack(deserializer);
+    return GrainWasmModuleId(field0: var_field0, field1: var_field1);
+  }
+
+  @protected
+  GrainWasmSharedMemory sse_decode_grain_wasm_shared_memory(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_field0 = sse_decode_RustOpaque_ArcRwLockSharedMemory(deserializer);
+    return GrainWasmSharedMemory(field0: var_field0);
+  }
+
+  @protected
+  GrainWasmtimeFeatures sse_decode_grain_wasmtime_features(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_name = sse_decode_String(deserializer);
+    var var_version = sse_decode_String(deserializer);
+    var var_isBrowser = sse_decode_bool(deserializer);
+    var var_supportedFeatures = sse_decode_wasm_features(deserializer);
+    var var_defaultFeatures = sse_decode_wasm_features(deserializer);
+    return GrainWasmtimeFeatures(
+      name: var_name,
+      version: var_version,
+      isBrowser: var_isBrowser,
+      supportedFeatures: var_supportedFeatures,
+      defaultFeatures: var_defaultFeatures,
+    );
   }
 
   @protected
@@ -4131,6 +4281,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_bulkMemory = sse_decode_opt_box_autoadd_bool(deserializer);
     var var_referenceTypes = sse_decode_opt_box_autoadd_bool(deserializer);
     var var_consumeFuel = sse_decode_opt_box_autoadd_bool(deserializer);
+    var var_epochInterruption = sse_decode_opt_box_autoadd_bool(deserializer);
+    var var_maxMemoryBytes = sse_decode_opt_box_autoadd_i_64(deserializer);
     var var_wasmi = sse_decode_opt_box_autoadd_module_config_wasmi(
       deserializer,
     );
@@ -4142,6 +4294,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       bulkMemory: var_bulkMemory,
       referenceTypes: var_referenceTypes,
       consumeFuel: var_consumeFuel,
+      epochInterruption: var_epochInterruption,
+      maxMemoryBytes: var_maxMemoryBytes,
       wasmi: var_wasmi,
       wasmtime: var_wasmtime,
     );
@@ -4597,53 +4751,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  GrainWasmInstanceId sse_decode_grain_wasm_instance_id(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var var_field0 = sse_decode_u_32(deserializer);
-    return GrainWasmInstanceId(field0: var_field0);
-  }
-
-  @protected
-  GrainWasmModuleId sse_decode_grain_wasm_module_id(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var var_field0 = sse_decode_u_32(deserializer);
-    var var_field1 = sse_decode_RustOpaque_CallStack(deserializer);
-    return GrainWasmModuleId(field0: var_field0, field1: var_field1);
-  }
-
-  @protected
-  GrainWasmSharedMemory sse_decode_grain_wasm_shared_memory(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var var_field0 = sse_decode_RustOpaque_ArcRwLockSharedMemory(deserializer);
-    return GrainWasmSharedMemory(field0: var_field0);
-  }
-
-  @protected
-  GrainWasmtimeFeatures sse_decode_grain_wasmtime_features(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var var_name = sse_decode_String(deserializer);
-    var var_version = sse_decode_String(deserializer);
-    var var_isBrowser = sse_decode_bool(deserializer);
-    var var_supportedFeatures = sse_decode_wasm_features(deserializer);
-    var var_defaultFeatures = sse_decode_wasm_features(deserializer);
-    return GrainWasmtimeFeatures(
-      name: var_name,
-      version: var_version,
-      isBrowser: var_isBrowser,
-      supportedFeatures: var_supportedFeatures,
-      defaultFeatures: var_defaultFeatures,
-    );
-  }
-
-  @protected
   WasmVal sse_decode_wasm_val(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -5024,6 +5131,33 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_grain_wasm_instance_id(
+    GrainWasmInstanceId self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_grain_wasm_instance_id(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_grain_wasm_module_id(
+    GrainWasmModuleId self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_grain_wasm_module_id(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_grain_wasm_shared_memory(
+    GrainWasmSharedMemory self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_grain_wasm_shared_memory(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_i_64(
     PlatformInt64 self,
     SseSerializer serializer,
@@ -5111,33 +5245,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_wasi_stack_limits(self, serializer);
-  }
-
-  @protected
-  void sse_encode_box_autoadd_grain_wasm_instance_id(
-    GrainWasmInstanceId self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_grain_wasm_instance_id(self, serializer);
-  }
-
-  @protected
-  void sse_encode_box_autoadd_grain_wasm_module_id(
-    GrainWasmModuleId self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_grain_wasm_module_id(self, serializer);
-  }
-
-  @protected
-  void sse_encode_box_autoadd_grain_wasm_shared_memory(
-    GrainWasmSharedMemory self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_grain_wasm_shared_memory(self, serializer);
   }
 
   @protected
@@ -5256,6 +5363,47 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_value_ty(self.value, serializer);
     sse_encode_bool(self.mutable, serializer);
+  }
+
+  @protected
+  void sse_encode_grain_wasm_instance_id(
+    GrainWasmInstanceId self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_32(self.field0, serializer);
+  }
+
+  @protected
+  void sse_encode_grain_wasm_module_id(
+    GrainWasmModuleId self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_32(self.field0, serializer);
+    sse_encode_RustOpaque_CallStack(self.field1, serializer);
+  }
+
+  @protected
+  void sse_encode_grain_wasm_shared_memory(
+    GrainWasmSharedMemory self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_RustOpaque_ArcRwLockSharedMemory(self.field0, serializer);
+  }
+
+  @protected
+  void sse_encode_grain_wasmtime_features(
+    GrainWasmtimeFeatures self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.name, serializer);
+    sse_encode_String(self.version, serializer);
+    sse_encode_bool(self.isBrowser, serializer);
+    sse_encode_wasm_features(self.supportedFeatures, serializer);
+    sse_encode_wasm_features(self.defaultFeatures, serializer);
   }
 
   @protected
@@ -5406,6 +5554,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_bool(self.bulkMemory, serializer);
     sse_encode_opt_box_autoadd_bool(self.referenceTypes, serializer);
     sse_encode_opt_box_autoadd_bool(self.consumeFuel, serializer);
+    sse_encode_opt_box_autoadd_bool(self.epochInterruption, serializer);
+    sse_encode_opt_box_autoadd_i_64(self.maxMemoryBytes, serializer);
     sse_encode_opt_box_autoadd_module_config_wasmi(self.wasmi, serializer);
     sse_encode_opt_box_autoadd_module_config_wasmtime(
       self.wasmtime,
@@ -5783,47 +5933,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       self.wasiFeatures,
       serializer,
     );
-  }
-
-  @protected
-  void sse_encode_grain_wasm_instance_id(
-    GrainWasmInstanceId self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_u_32(self.field0, serializer);
-  }
-
-  @protected
-  void sse_encode_grain_wasm_module_id(
-    GrainWasmModuleId self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_u_32(self.field0, serializer);
-    sse_encode_RustOpaque_CallStack(self.field1, serializer);
-  }
-
-  @protected
-  void sse_encode_grain_wasm_shared_memory(
-    GrainWasmSharedMemory self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_RustOpaque_ArcRwLockSharedMemory(self.field0, serializer);
-  }
-
-  @protected
-  void sse_encode_grain_wasmtime_features(
-    GrainWasmtimeFeatures self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_String(self.name, serializer);
-    sse_encode_String(self.version, serializer);
-    sse_encode_bool(self.isBrowser, serializer);
-    sse_encode_wasm_features(self.supportedFeatures, serializer);
-    sse_encode_wasm_features(self.defaultFeatures, serializer);
   }
 
   @protected

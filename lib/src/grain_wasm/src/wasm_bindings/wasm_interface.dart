@@ -35,9 +35,16 @@ abstract class WasmModule {
   /// [workersConfig] is used to configure the number of workers and the
   /// web worker script url. The module should support atomics, threads and
   /// shared memory to be able to use workers.
+  /// [epochTickMillis] enables epoch-based interruption: when non-null the
+  /// engine bumps its epoch every [epochTickMillis] milliseconds, letting the
+  /// host trap calls by wall-clock time (wasmtime backend only).
+  /// [maxMemoryBytes] caps the instance's linear memory; `memory.grow` past it
+  /// fails.
   WasmInstanceBuilder builder({
     WasiConfig? wasiConfig,
     WorkersConfig? workersConfig,
+    int? epochTickMillis,
+    int? maxMemoryBytes,
   });
 
   /// Creates a new memory with [minPages] and [maxPages].
@@ -229,6 +236,10 @@ abstract class WasmInstanceBuilder {
 abstract class WasmInstance {
   /// The module that was used to create this instance.
   WasmModule get module;
+
+  /// Sets how many further epoch ticks this instance may run before a wasm
+  /// trap (v1 stage 1). No-op when epoch interruption is disabled.
+  void setEpochDeadlineTicks(int ticks) {}
 
   /// Returns the function with [name] if it exists.
   WasmFunction? getFunction(String name) => getExportTyped(name);
