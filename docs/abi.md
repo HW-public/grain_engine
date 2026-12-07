@@ -1,9 +1,130 @@
-# grain_engine ABI v0.2（终版权威）
+# grain_engine ABI（唯一权威）
 
 宿主（`lib/src/host_runtime.dart`）与 guest（Rust PDK）共同遵守的 ABI。
 本文档为唯一权威；两侧实现均以本文为准。
 
-## 总览
+> **版本状态**：**v1 核心协议已冻结**（见下节「ABI v1」）。v1 仅冻结核心协议层；
+> 宿主调用约定（import 同步/可挂起）延后到 **v1.1** 并经 `capabilities[].callModel`
+> 表达（§16.5）。下文「Guest 导出」「错误信封」「元数据」等 v0.2 章节在其未被
+> v1 节显式修订的范围内仍然有效；冲突处以 v1 节为准。
+
+## ABI v1（核心协议冻结）
+
+### 冻结范围（§16.5）
+
+| 层 | v1 状态 | 内容 |
+| --- | --- | --- |
+| 核心协议 | ✅ **冻结** | 5 个导出 `alloc`/`dealloc`/`metadata_json`/`take_result`/`free_result`；错误信封（5 错误码 + `ok`）；guest handle 空间（`0x4000_0000` 基址）；`abiVersion`；`capabilities` |
+| 宿主调用约定 | ❌ 延后 v1.1 | import 是「同步阻塞 + 回填」还是「可挂起」；以 `capabilities[].callModel` 字段表达 |
+| permissions | ⚠️ 可选，不默认拒绝 | v1 中为空 = 继承宿主策略 + 警告；默认拒绝推迟到 v2 |
+
+冻结承诺：v1 冻结后，上述核心协议的破坏性变更必须走 **v2 + 双版本共存期**；
+v1.x 内只增不改（新增可选导出、新增 metadata 字段、新增错误码之外的信封字段）。
+
+### metadata v1 字段
+
+`metadata_json()` / custom section `"grain.metadata"` 中的 JSON 对象，v1 新增字段：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `abiVersion` | int | ✅ | ABI 版本号，v1 = `1`。宿主校验 **major**：插件声明版本高于宿主支持版本 → 拒绝装载，错误信封 `code:"abi"`，message 含双方版本。缺省按 `0`（v0.2）处理并 warn |
+| `capabilities` | string[] | ✅（v1 插件） | 能力声明，如 `["http","log","md5"]`。宿主只注册「插件声明 ∩ 宿主支持 ∩ 模块实际 import」；v1 语义 fail-closed（未声明 → 拒绝装载），`compatV02()` 过渡模式放行 + warn |
+| `permissions` | object | 可选 | 权限声明（见下）。**为空 = 继承宿主策略 + 警告**，不默认拒绝（§16.5） |
+| `maxMemoryBytes` | int | 可选 | 内存配额上限，缺省 **16 MiB**（`16777216`）。宿主 ResourceLimiter 按增量拒绝，`memory.grow` 超限 trap（`SandboxError`） |
+| `keyId` | string? | 可选 | 插件分发密钥标识（为 grain_plugins 签名清单预留；引擎 v1 不验证签名，仅透传保留） |
+
+**capabilities 与 permissions 的分工（§16.6 A5）**：capabilities 决定**能否链接**
+import；permissions 决定**能否调用**该能力；两者都满足才放行。
+
+`permissions` 对象形状：
+
+```json
+{
+  "net": ["https://www.example.com:443", "https://*.example.com:443"],
+  "log": true,
+  "crypto": ["md5", "base64"]
+}
+```
+
+- `net`：`scheme://host:port` **三元组**数组，`*` 只允许出现在 host 最左一段且
+  锚定整段（`*.a.com` 不匹配 `a.com`）；scheme、host、port 三者都要对上，
+  port 缺省按 scheme 推导；禁止字符串 `startsWith` 匹配（必须 `Uri.parse`）。
+- 私有网段默认拒绝（10/8、172.16/12、192.168/16、169.254/16、fc00::/7、
+  `localhost`、`127.0.0.0/8`、`::1`），除非规则里显式写了该 IP。
+- 不跟随跨 host 重定向；跟随则对最终 URL 二次校验。
+- `log` / `crypto`：布尔 / 算法名数组，语义与 rule-schema 权限节一致。
+
+### 错误信封 v1（5 错误码 + ok）
+
+错误统一为 `{"code":string,"message":string,"detail"?:string,"httpStatus"?:int}`。
+v1 信封判别码定稿为 **5 个错误码 + `ok`**：
+
+| code | 语义 | v0.2 来源 | 宿主侧异常 |
+| --- | --- | --- | --- |
+| `ok` | 信封形式的成功响应（载荷型成功如 `{"status":...}` 不要求信封化） | — | — |
+| `plugin` | 插件自身逻辑/业务错误（guest `Error::msg`） | `plugin` | `PluginLogicError` |
+| `http` | 宿主能力层失败（网络、源站非 2xx 语义）；`httpStatus` 带源站状态码 | `http` | `CapabilityError(httpStatus)` |
+| `permission` | 能力权限拒绝：主机白名单/权限三元组不匹配（`host not allowed`） | `permission` | `PermissionError` |
+| `sandbox` | 沙箱/资源：fuel/epoch 耗尽、内存配额超限、宿主结果表打满、pump 超时 | `fuel` + `timeout` 并入 | `SandboxError` |
+| `abi` | 协议违例：缺导出、import 形状不符、非法请求、版本不符、结果缓冲耗尽 | `abi` | `AbiError` |
+
+兼容规则：
+
+- **旧式 v0 信封 `{"error":"..."}` 仍被容忍**：guest 侧按 `plugin` 处理，
+  宿主侧回退 `PluginException`（行为与 v0.2 相同）。
+- **v0.2 码归一**：解析层把 `fuel`/`timeout` 映射为 `sandbox`（detail 保留原文）；
+  guest PDK `parse_host_response` 与宿主信封解析都按此归一，之后内部只出现 v1 五码。
+- trap 不走信封（与 v0.2 相同）：trap 由宿主执行层捕获包装为 `SandboxError`。
+
+### `abi_info()` 可选导出（v1 新增，诊断用途）
+
+```
+abi_info() -> ptr   // NUL 结尾 JSON，每次调用新分配；宿主读后 free_result
+```
+
+返回 `{"abiVersion":1,"capabilities":[...],"exports":["alloc",...]}`。
+
+⚠️ **仅限诊断，不用于安全判定**（§16.6 A2）：它运行在沙箱内，运行期可被插件
+代码随意伪造；装载决策只信 custom section / `metadata_json()`（两者等价，
+编译期嵌入）。宿主可选择在装载后调用它做一致性对账，不一致仅记 warn 日志。
+
+### `last_error_for(handle)`（v1 新增导出，按任务取错误）
+
+```
+last_error_for(handle:i32) -> ptr   // 0 = 该 handle 无错误；非 0 = 错误信封，读后 free_result
+```
+
+- v0.2 的 `last_error()` 是全局单槽：并发任务互相覆盖错误（M3）。
+  v1 **新增** `last_error_for(handle)`：guest 侧错误表按 task handle 分槽，
+  `take_result(handle)==0` 出错时宿主取 `last_error_for(handle)` 得到**该任务**的错误。
+- **旧导出 `last_error()` 签名与语义不变**（仍返回最近错误并清槽），
+  旧宿主无需改动即可运行（§16.6 A1——不改签名是硬约束）。
+- 宿主调用约定：**优先 `last_error_for(handle)`，模块无此导出时回退 `last_error()`**。
+- 每个错误指针只取一次（take-and-clear，与 `last_error()` 相同）；
+  任务经 `free_result` 回收时其错误槽一并清除。
+
+### v0.2 → v1 兼容矩阵（§12.5）
+
+| 插件状态 | 默认行为 | `compatV02()` 模式 |
+| --- | --- | --- |
+| 无 `abiVersion`（v0.2 旧插件） | 拒绝，错误提示升级 | 按 v0.2 处理 + warn |
+| `abiVersion:1` 但无 `capabilities` | 拒绝（fail-closed） | 放行，按「全部已注册能力」处理 + warn |
+| 有 `capabilities` 但无 `permissions` | 拒绝 | 放行，按「宿主策略」处理 + warn |
+| 完整声明 | 正常 | 正常 |
+
+`compatV02()` 必须在 **v1.1 移除**，届时旧插件必须已重发；CI 增加
+「compatV02 使用时长」告警。v1 发布说明必须写：「升级引擎后需重发插件
+（补 abiVersion/capabilities/permissions），或显式开启 compatV02 过渡模式」。
+
+### guest 导出（v1 视角）
+
+核心 5 导出冻结：`alloc` / `dealloc` / `metadata_json` / `take_result` /
+`free_result`。`latest`/`search`/`detail`/`watch` 属于**冻结层之上的业务导出**
+（非核心协议），v1.1+ 的调用约定演进不影响它们的存在性。v1 新增
+`last_error_for`（上节）与可选 `abi_info`。guest handle 空间
+（`0x4000_0000` 基址、host handle < `0x4000_0000`）冻结。
+
+## 总览（v0.2 原文）
 
 - 目标：`wasm32-unknown-unknown`，无 WASI。宿主能力全部经 `import "grain"` 注入。
 - 字符串 ABI：所有跨边界缓冲区均为 **NUL 结尾 UTF-8 串**（guest 分配；宿主读前

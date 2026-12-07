@@ -98,20 +98,29 @@ plugin.dispose();
 资源控制：
 - `GrainPlugin.instantiate(path, consumeFuel: true, fuelAmount: 100000)`
   给插件加 fuel 上限（指令预算）。
-- trap（guest panic/unreachable）只影响该实例，宿主进程与其他插件不受影响。
+- `GrainPlugin.instantiate(path, epochInterruption: true, epochTickMillis: 100)`
+  按**时间**中断（wasmtime 后端）：引擎每 `epochTickMillis` 递增 epoch，
+  guest 调用超过预算即被 trap。用 `plugin.setGuestCallBudget(Duration(...))`
+  设单次调用预算（默认 30 s）。
+- `GrainPlugin.instantiate(path, maxMemoryBytes: 16 * 1024 * 1024)` 设线性内存配额
+  （默认 16 MiB），超出即 `memory.grow` 失败。
+- trap（guest panic/unreachable/fuel 耗尽/epoch 到期）只影响该实例，宿主进程与
+  其他插件不受影响，异常可由 Dart 捕获。
 
-> **警示：fuel 不是中断机制，耗尽会 abort 进程。**
-> `fuelAmount` 是**指令预算**，不是超时。2026-12-07 复验确认（`flutter test`
-> 与纯 `dart run` 结果一致）：死循环烧光 fuel → Rust 侧
-> `panic in a function that cannot unwind` → cdylib 强制 panic=abort →
-> **整个宿主进程退出（退出码 127）**，`catch_unwind` 抓不住。
-> 因此：
-> - fuel 只能用于**可信插件**的成本上限，绝不要用它「掐死」可能跑飞的插件；
-> - 插件不得依赖它做可控降级；
-> - `panic()`（wasm `unreachable`）不同——它在内层被 wasmtime 转成 Trap，
->   是可捕获的类型化错误，不影响进程与其他插件。
-> 基于时间的打断机制（wasmtime epoch）计划在 v1 提供，见
-> `docs/design/engine-v1-redesign.md` §19。
+> **结论修正（2026-12-07）：fuel 耗尽与 epoch 到期都是可捕获的 trap，不再
+> abort 进程。**
+> 早前的「fuel 耗尽 → `panic in a function that cannot unwind` → 进程退出 127」
+> 判定是 **wasmtime 14 在 Windows 上的库调用 ABI bug**：trap 通过 SEH 展开穿越
+> 了 `extern "C"`（nounwind）帧，现代 rustc 检测到后直接 abort——与 `panic=abort`
+> 无关。仓库内置的 `native/runtime/vendor/wasmtime-runtime` 把这些帧声明为
+> `extern "C-unwind"` 后，两种 trap 都返回普通错误（`wasm trap: all fuel
+> consumed` / `wasm trap: interrupt`），进程存活、Dart 可捕获。
+> 复现：`example/spikes/bin/s5_fuel_abort.dart`（fuel）与 `s7_epoch_abort.dart`
+> （epoch）。**新平台/新工具链接入时务必先跑这两个 spike 复核。**
+>
+> 仍建议：fuel 是**指令预算**不是超时，成本可预测性差；需要「按时间掐死」
+> 用 `epochInterruption`（epoch 是粗粒度，精度约一个 tick）。wasmi 后端
+> （armv7）没有 epoch，只能靠 fuel。
 
 完整示例见 `example/harness/`（`flutter run -d windows --release`，
 `WASM_DIR` 环境变量指向 wasm 产物目录）。
