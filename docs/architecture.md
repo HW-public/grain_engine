@@ -180,7 +180,7 @@ MacCMS 系占比必须用**站点抽样统计**确定，不得拍脑袋——`ru
 | 阶段 | 内容 | 验收 |
 |---|---|---|
 | **M0** | 三个 spike | 有实测数字，可定参数 |
-| **M1** | 底座：`doc.open/extract`、GBK、session、json/正则，挂在 event_wait 桥上。**Step 1（doc.\*）已完成**，契约见 `docs/m1-contract.md`；GBK/session 为 Step 2，maccms 为 Step 3 | PDK 暴露 API；dushe3 解析改写后行数降 ≥30% 且行为不变（迁移待做，A1 已由 harness fixture 验证） |
+| **M1** | 底座：`doc.open/extract`、GBK、session、json/正则，挂在 event_wait 桥上。**Step 1（doc.\*）与 Step 2（GBK/cookie/逐跳重定向校验）已完成**，契约见 `docs/m1-contract.md`；maccms 为 Step 3 | PDK 暴露 API；dushe3 解析改写后行数降 ≥30% 且行为不变（迁移待做，A1 已由 harness fixture 验证） |
 | **M2** | 规则解释器 + `maccms.*`；360zy 规则化 | 360zy 规则版与 TS 插件输出**逐字段一致** |
 | **M3** | vdm8 规则化（含 fallback） | 与 TS 插件输出一致；watch 直链 HTTP 200 |
 | **M4** | 统一 cap 注册表 + 权限；旧 import 映射 | 3 个存量插件零改动可跑 |
@@ -252,6 +252,5 @@ Worker 内跑 len=60（正常会跑不可估量时间），200 ms 定时器后 `
 2. **`:nth-child` 不可信，DSL 不暴露序号语义**；需要「第 N 项」用 `fields` 的
    数组索引或 `limit/skip`，不依赖 CSS 序号。
 3. `:first-child` 可用，但语义脆弱；推荐用「取第一个」的显式字段选项。
-4. GBK 探测链路在 spike 里已实现（`common.dart: decodeHtml`），但 Dart 核心无
-   GBK 编解码器 —— **M1 需引入 `charset`/`fast_gbk` 类依赖或自带码表**。
-   这是唯一需要新增第三方依赖的地方。
+4. GBK 探测链路在 spike 里已实现（`common.dart: decodeHtml`）；M1 Step 2 已引入
+   `enough_convert ^1.7.1`，并由响应解码与 HTTP session 测试验证 GBK 解码。

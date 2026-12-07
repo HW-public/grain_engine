@@ -80,6 +80,12 @@ guest handle 形如 `0x40000000 | slab_index`，永不与 host handle（<0x40000
 
 http 响应的 `headers` 必须含原始 `Date` 头——wasm 内无时钟，插件靠它推导时间。
 
+响应体按 `Content-Type` charset → 前 4 KB 内 `<meta charset>` → 严格 UTF-8 →
+GBK 回退的顺序解码，支持 utf-8、gbk（gb2312/gb18030 归一化）、big5、latin1。
+每个插件实例持有独立的内存 cookie jar，自动处理 `Set-Cookie` 与后续请求的
+`Cookie`。重定向由宿主手动跟随，最多 5 跳；初始 URL 与每一跳都校验
+`allowedHosts`，任一跳不通过返回 `code:"permission"`（不是 `fuel`）。
+
 ## 错误信封（v0.1 新增）
 
 错误统一为 `{"code":string,"message":string,"detail"?:string,"httpStatus"?:int}`：
