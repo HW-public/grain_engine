@@ -10,6 +10,9 @@ dependencies:
   dio: ^5.11.1
   html: ^0.15.7
   xpath_selector_html_parser: ^3.0.1
+  # S4 spike 需要直接驱动 lib/ 里的真实 ResponseDecoder（而非 common.dart 的近似实现）。
+  grain_engine:
+    path: ../..
 
 dev_dependencies:
   lints: ^5.0.0
