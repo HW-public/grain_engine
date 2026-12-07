@@ -32,6 +32,10 @@ jobs:
         run: flutter analyze --no-fatal-infos
         working-directory: example/harness
 
+      - name: Test doc worker
+        run: flutter test test/doc_worker_test.dart
+        working-directory: example/harness
+
       # M0 spikes 只有脚本、会打网络，CI 只做静态分析，不执行。
       - name: Install dependencies (M0 spikes)
         run: dart pub get
