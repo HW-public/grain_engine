@@ -7,14 +7,25 @@ use grain_pdk::{plugin_fn, plugin_meta, Error, Result};
 use serde_json::{json, Value};
 
 plugin_meta! {
-    "name": "哔哩哔哩(WBI)",
-    "version": "v0.1.0",
-    "type": "bangumi",
-    "package": "bilibili.com.wbi",
-    "author": "grain-engine",
-    "lang": "zh-cn",
-    "webSite": "https://www.bilibili.com",
-    "nsfw": false,
+    abiVersion: 1,
+    name: "哔哩哔哩(WBI)",
+    version: "v0.1.0",
+    type: "bangumi",
+    package: "bilibili.com.wbi",
+    author: "grain-engine",
+    lang: "zh-cn",
+    webSite: "https://www.bilibili.com",
+    nsfw: false,
+    capabilities: ["http", "log"],
+    permissions: {
+        // MD5 在插件内纯 Rust 实现（hash::md5_hex），不依赖宿主 crypto 能力。
+        // 只声明实际发起请求的 API 域名 + 页面域名。
+        net: [
+            "https://api.bilibili.com:443",
+            "https://www.bilibili.com:443",
+        ],
+        log: true,
+    },
 }
 
 const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";

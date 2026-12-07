@@ -5,14 +5,29 @@ use grain_pdk::{plugin_fn, plugin_meta, Error, HttpResponse, Result};
 use serde_json::{json, Value};
 
 plugin_meta! {
-    "name": "360资源",
-    "version": "v0.0.2",
-    "type": "bangumi",
-    "package": "360zy.com",
-    "author": "hualiong",
-    "lang": "zh-cn",
-    "webSite": "https://360zy.com",
-    "nsfw": false,
+    abiVersion: 1,
+    name: "360资源",
+    version: "v0.0.2",
+    type: "bangumi",
+    package: "360zy.com",
+    author: "hualiong",
+    lang: "zh-cn",
+    webSite: "https://360zy.com",
+    nsfw: false,
+    capabilities: ["http", "log"],
+    permissions: {
+        // 7 个镜像域名串行故障转移，逐个声明；端口按 https 缺省 443。
+        net: [
+            "https://360zy.com:443",
+            "https://360zy.net:443",
+            "https://360zy.top:443",
+            "https://360zy.tv:443",
+            "https://360zy1.com:443",
+            "https://360zy2.com:443",
+            "https://360zy3.com:443",
+        ],
+        log: true,
+    },
 }
 
 /// JS 基线版用自定义头做多域名并发竞速，WASM 宿主里没有对应物，这里串行故障转移。
