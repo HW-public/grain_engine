@@ -38,6 +38,13 @@ Future<void> _handleRequest(HttpRequest request) async {
       HttpHeaders.locationHeader,
       'http://evil.invalid/steal',
     );
+  } else if (path == '/redirect-other-port') {
+    // 重定向到同 host 的其他端口（无需真实服务，权限校验在连接前）。
+    response.statusCode = HttpStatus.found;
+    response.headers.set(
+      HttpHeaders.locationHeader,
+      'http://127.0.0.1:1/final',
+    );
   } else if (path == '/final') {
     response.write('final-ok');
   } else if (path == '/404') {
@@ -55,8 +62,14 @@ void main() {
   late String baseUrl;
   final clients = <GrainHttpClient>[];
 
-  GrainHttpClient createClient({Set<String>? allowedHosts}) {
-    final client = GrainHttpClient(allowedHosts: allowedHosts);
+  GrainHttpClient createClient({
+    Set<String>? allowedHosts,
+    Iterable<AllowedOrigin>? allowedOrigins,
+  }) {
+    final client = GrainHttpClient(
+      allowedHosts: allowedHosts,
+      allowedOrigins: allowedOrigins,
+    );
     clients.add(client);
     return client;
   }
@@ -159,5 +172,129 @@ void main() {
       client.request(url: '$baseUrl/404', method: 'GET'),
       throwsA(isA<DioException>()),
     );
+  });
+
+  group('AllowedOrigin matching', () {
+    test('bare host matches any scheme and port', () {
+      final origin = AllowedOrigin.host('Example.COM');
+
+      expect(origin.matches(Uri.parse('http://example.com/a')), isTrue);
+      expect(origin.matches(Uri.parse('https://example.com:8443/a')), isTrue);
+      expect(origin.matches(Uri.parse('http://other.com/a')), isFalse);
+    });
+
+    test('triple matches exact scheme+host+port case-insensitively', () {
+      final origin = AllowedOrigin.tryParse('HTTPS://Example.com:443')!;
+
+      expect(origin.matches(Uri.parse('https://example.com/')), isTrue);
+      expect(origin.matches(Uri.parse('https://example.com:443/')), isTrue);
+      expect(origin.matches(Uri.parse('http://example.com/')), isFalse);
+      expect(origin.matches(Uri.parse('https://example.com:8443/')), isFalse);
+      expect(origin.matches(Uri.parse('https://other.com/')), isFalse);
+    });
+
+    test('triple with omitted port defaults to the scheme port', () {
+      final https = AllowedOrigin.tryParse('https://example.com')!;
+      final http = AllowedOrigin.tryParse('http://example.com')!;
+
+      expect(https.matches(Uri.parse('https://example.com:443/')), isTrue);
+      expect(https.matches(Uri.parse('https://example.com:8443/')), isFalse);
+      expect(http.matches(Uri.parse('http://example.com/')), isTrue);
+      expect(http.matches(Uri.parse('http://example.com:8080/')), isFalse);
+    });
+
+    test('tryParse rejects entries without scheme or host', () {
+      expect(AllowedOrigin.tryParse('example.com'), isNull);
+      expect(AllowedOrigin.tryParse('https://'), isNull);
+      expect(AllowedOrigin.tryParse('not a url at all'), isNull);
+    });
+  });
+
+  group('triple enforcement', () {
+    test('allows the exact scheme+host+port', () async {
+      final client = createClient(
+        allowedOrigins: [
+          AllowedOrigin.tryParse('http://127.0.0.1:${server.port}')!,
+        ],
+      );
+
+      final response = await client.request(
+        url: '$baseUrl/final',
+        method: 'GET',
+      );
+
+      expect(response.statusCode, HttpStatus.ok);
+      expect(response.body, 'final-ok');
+    });
+
+    test('rejects a scheme mismatch before connecting', () async {
+      final client = createClient(
+        allowedOrigins: [
+          AllowedOrigin.tryParse('https://127.0.0.1:${server.port}')!,
+        ],
+      );
+
+      await expectLater(
+        client.request(url: '$baseUrl/final', method: 'GET'),
+        throwsA(
+          isA<HostNotAllowedException>()
+              .having((error) => error.host, 'host', '127.0.0.1')
+              .having(
+                (error) => error.reason,
+                'reason',
+                contains('scheme http != https'),
+              ),
+        ),
+      );
+    });
+
+    test('rejects a port mismatch before connecting', () async {
+      final client = createClient(
+        allowedOrigins: [
+          AllowedOrigin.tryParse('http://127.0.0.1:${server.port + 1}')!,
+        ],
+      );
+
+      await expectLater(
+        client.request(url: '$baseUrl/final', method: 'GET'),
+        throwsA(
+          isA<HostNotAllowedException>().having(
+            (error) => error.reason,
+            'reason',
+            contains('port ${server.port} != ${server.port + 1}'),
+          ),
+        ),
+      );
+    });
+
+    test('rejects a redirect hop violating the triple', () async {
+      final client = createClient(
+        allowedOrigins: [
+          AllowedOrigin.tryParse('http://127.0.0.1:${server.port}')!,
+        ],
+      );
+
+      await expectLater(
+        client.request(url: '$baseUrl/redirect-other-port', method: 'GET'),
+        throwsA(
+          isA<HostNotAllowedException>()
+              .having((error) => error.host, 'host', '127.0.0.1')
+              .having((error) => error.reason, 'reason', contains('port')),
+        ),
+      );
+    });
+
+    test('bare-host entries still match any port on the host', () async {
+      final client = createClient(
+        allowedOrigins: [AllowedOrigin.host('127.0.0.1')],
+      );
+
+      final response = await client.request(
+        url: '$baseUrl/final',
+        method: 'GET',
+      );
+
+      expect(response.statusCode, HttpStatus.ok);
+    });
   });
 }

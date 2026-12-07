@@ -18,34 +18,101 @@ class GrainHttpResponse {
   });
 }
 
+/// 网络权限条目：裸 host（任意 scheme/端口）或 scheme+host+port 三元组。
+///
+/// - 裸 host 条目（[AllowedOrigin.host]）：只比对 host，scheme/port 任意。
+/// - 三元组条目（[AllowedOrigin.tryParse]）：scheme/host 大小写不敏感；
+///   省略端口时归一为 scheme 默认端口（http 80 / https 443）。
+class AllowedOrigin {
+  /// null 表示裸 host 条目（任意 scheme）。
+  final String? scheme;
+
+  /// 小写 host。
+  final String host;
+
+  /// null 表示任意端口（仅裸 host 条目）。
+  final int? port;
+
+  const AllowedOrigin._({this.scheme, required this.host, this.port});
+
+  /// 裸 host 条目：匹配该 host 的任意 scheme/端口。
+  factory AllowedOrigin.host(String host) =>
+      AllowedOrigin._(host: host.toLowerCase());
+
+  /// 解析 `scheme://host[:port]` 三元组；无效（缺 scheme 或 host）返回 null。
+  static AllowedOrigin? tryParse(String entry) {
+    final uri = Uri.tryParse(entry);
+    if (uri == null || !uri.hasScheme || uri.host.isEmpty) return null;
+    return AllowedOrigin._(
+      scheme: uri.scheme.toLowerCase(),
+      host: uri.host.toLowerCase(),
+      // Uri 对 http/https 省略端口时返回默认端口（80/443）。
+      port: uri.port,
+    );
+  }
+
+  bool matches(Uri uri) {
+    if (uri.host.toLowerCase() != host) return false;
+    final s = scheme;
+    if (s != null && uri.scheme.toLowerCase() != s) return false;
+    final p = port;
+    if (p != null && uri.port != p) return false;
+    return true;
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is AllowedOrigin &&
+      other.scheme == scheme &&
+      other.host == host &&
+      other.port == port;
+
+  @override
+  int get hashCode => Object.hash(scheme, host, port);
+
+  @override
+  String toString() =>
+      scheme == null ? host : '$scheme://$host${port == null ? '' : ':$port'}';
+}
+
 class HostNotAllowedException implements Exception {
   final String host;
 
-  const HostNotAllowedException(this.host);
+  /// 哪个分量不匹配（scheme/port/host），便于定位是哪条权限没覆盖。
+  final String? reason;
+
+  const HostNotAllowedException(this.host, [this.reason]);
 
   @override
-  String toString() => 'HostNotAllowedException: $host';
+  String toString() =>
+      'HostNotAllowedException: $host${reason == null ? '' : ' ($reason)'}';
 }
 
 class GrainHttpClient {
-  final Set<String>? _allowedHosts;
+  /// null 表示不限制；否则初始 URL 与每个重定向跳都必须命中至少一条。
+  final List<AllowedOrigin>? _allowed;
   final int _maxRedirects;
   final Dio _dio;
   bool _closed = false;
 
-  GrainHttpClient({Set<String>? allowedHosts, int maxRedirects = 5})
-    : _allowedHosts = allowedHosts,
-      _maxRedirects = maxRedirects,
-      _dio = Dio(
-        BaseOptions(
-          connectTimeout: const Duration(seconds: 15),
-          receiveTimeout: const Duration(seconds: 30),
-          responseType: ResponseType.bytes,
-          followRedirects: false,
-          validateStatus: (status) =>
-              status != null && status >= 200 && status < 400,
-        ),
-      ) {
+  GrainHttpClient({
+    Set<String>? allowedHosts,
+    Iterable<AllowedOrigin>? allowedOrigins,
+    int maxRedirects = 5,
+  }) : _allowed = (allowedHosts == null && allowedOrigins == null)
+           ? null
+           : [...?allowedHosts?.map(AllowedOrigin.host), ...?allowedOrigins],
+       _maxRedirects = maxRedirects,
+       _dio = Dio(
+         BaseOptions(
+           connectTimeout: const Duration(seconds: 15),
+           receiveTimeout: const Duration(seconds: 30),
+           responseType: ResponseType.bytes,
+           followRedirects: false,
+           validateStatus: (status) =>
+               status != null && status >= 200 && status < 400,
+         ),
+       ) {
     _dio.interceptors.add(CookieManager(CookieJar()));
   }
 
@@ -138,10 +205,31 @@ class GrainHttpClient {
   }
 
   void _checkAllowedHost(Uri uri) {
-    final allowedHosts = _allowedHosts;
-    if (allowedHosts != null && !allowedHosts.contains(uri.host)) {
-      throw HostNotAllowedException(uri.host);
+    final allowed = _allowed;
+    if (allowed == null) return;
+    for (final entry in allowed) {
+      if (entry.matches(uri)) return;
     }
+    throw HostNotAllowedException(uri.host, _mismatchReason(uri, allowed));
+  }
+
+  /// 找出最接近的条目，指出是哪个分量不匹配。
+  static String _mismatchReason(Uri uri, List<AllowedOrigin> allowed) {
+    final host = uri.host.toLowerCase();
+    for (final entry in allowed) {
+      if (entry.host != host) continue;
+      final parts = <String>[];
+      final scheme = entry.scheme;
+      if (scheme != null && scheme != uri.scheme.toLowerCase()) {
+        parts.add('scheme ${uri.scheme} != $scheme');
+      }
+      final port = entry.port;
+      if (port != null && port != uri.port) {
+        parts.add('port ${uri.port} != $port');
+      }
+      if (parts.isNotEmpty) return parts.join(', ');
+    }
+    return 'host not in allowlist';
   }
 
   void close() {
