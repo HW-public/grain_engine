@@ -2,6 +2,7 @@ import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio/dio.dart' hide ResponseDecoder;
 import 'package:dio_cookie_manager/dio_cookie_manager.dart';
 
+import '../capability/policy.dart';
 import 'response_decoder.dart';
 
 class GrainHttpResponse {
@@ -139,6 +140,12 @@ class HostNotAllowedException implements Exception {
 class GrainHttpClient {
   /// null 表示不限制；否则初始 URL 与每个重定向跳都必须命中至少一条。
   final List<AllowedOrigin>? _allowed;
+
+  /// v1 权限策略（metadata.permissions 求交结果）。非 null 时与
+  /// [_allowed] **取交集**：两者都放行才发请求（capabilities 决定能否链接，
+  /// permissions 决定能否调用，见 docs/abi.md）。null = 不启用策略。
+  final GrainHostPolicy? _policy;
+
   final int _maxRedirects;
   final Dio _dio;
   bool _closed = false;
@@ -146,10 +153,12 @@ class GrainHttpClient {
   GrainHttpClient({
     Set<String>? allowedHosts,
     Iterable<AllowedOrigin>? allowedOrigins,
+    GrainHostPolicy? policy,
     int maxRedirects = 5,
   }) : _allowed = (allowedHosts == null && allowedOrigins == null)
            ? null
            : [...?allowedHosts?.map(AllowedOrigin.host), ...?allowedOrigins],
+       _policy = policy,
        _maxRedirects = maxRedirects,
        _dio = Dio(
          BaseOptions(
@@ -253,6 +262,14 @@ class GrainHttpClient {
   }
 
   void _checkAllowedHost(Uri uri) {
+    // v1 策略与旧白名单取交集：任一未放行即拒绝。
+    final policy = _policy;
+    if (policy != null && !policy.allowsUrl(uri)) {
+      final reason = policy.netRules.isEmpty
+          ? 'no net permission declared'
+          : 'not covered by permissions.net';
+      throw HostNotAllowedException(uri.host, reason);
+    }
     final allowed = _allowed;
     if (allowed == null) return;
     for (final entry in allowed) {

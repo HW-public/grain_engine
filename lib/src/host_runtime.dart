@@ -3,15 +3,18 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:crypto/crypto.dart';
-import 'package:dio/dio.dart';
 import 'package:grain_engine/src/grain_wasm/grain_wasm.dart';
-import 'package:xpath_selector_html_parser/xpath_selector_html_parser.dart';
 
+import 'capability/capability.dart';
+import 'capability/policy.dart';
+import 'capability/registry.dart';
 import 'http/grain_http_client.dart';
+import 'protocol/abi_version.dart';
+import 'protocol/metadata.dart';
 import 'wasm_binary.dart';
 import 'doc_worker.dart';
 import 'exceptions.dart';
+import 'lifecycle.dart';
 import 'native_bootstrap.dart';
 import 'source_provider.dart';
 
@@ -50,6 +53,13 @@ import 'source_provider.dart';
 /// - grain_event_wait(handle: i32, buf_ptr: i32, buf_cap: i32) -> i32
 ///   （0=未完成；-1=buf 太小（guest 翻倍重试）；-2=未知 handle；
 ///   >0=已把响应 JSON 原始字节写入 guest buf 的字节数）
+/// - grain_doc_open(html_ptr, html_len) -> i32 / grain_doc_extract(doc_id,
+///   req_ptr, req_len) -> i32 / grain_doc_close(doc_id) -> i32
+/// - grain_now() -> i32（v1 新增，宿主时钟；响应 {"value": epochMillis}）
+///
+/// import 装配（v1）：除 `grain_event_wait` 外全部由
+/// `CapabilityRegistry.standard()` 按模块实际声明的 import 生成；能力实现见
+/// `lib/src/capability/capabilities/`。
 ///
 /// 响应 JSON 约定：
 /// - http 信封 {"status":int,"body":string,"headers":{string:string}}；header 值纯字符串
@@ -62,20 +72,31 @@ import 'source_provider.dart';
 /// take_result 被 poll 一次，Pending 时 guest 调 grain_event_wait 同步取结果：
 /// 宿主把已完成 Future 的响应写进 guest 申请的 buf；未完成返回 0。真正的
 /// 异步推进在宿主 pump：take_result 返 0 且无错误时 await 已登记的未来再重试。
-class GrainPlugin implements SourceProvider {
+/// window).
+///
+/// v1 集成（G2）：metadata 校验走 [GrainPluginMetadata.parse]，宿主 import
+/// 由 [CapabilityRegistry.standard] 装配（能力实现见 `capability/`），
+/// `grain_event_wait` 是异步桥本体、不属于任何能力，仍由本类硬编码；
+/// HTTP 权限经 [GrainHostPolicy] 与 [allowedHosts] 求交。
+class GrainPlugin implements SourceProvider, CapabilityHost {
   GrainPlugin._({
     required this.name,
     required this.module,
     required this.instance,
     required this.memory,
     required this.metadata,
+    required this.parsedMetadata,
     required Map<String, WasmFunction> functions,
     required this.initialFuel,
     required this.perCallFuel,
     required this.allowedHosts,
+    required GrainHostPolicy? policy,
     required this.logger,
   }) : _functions = functions {
-    _http = GrainHttpClient(allowedHosts: allowedHosts);
+    // 只有 v1 插件（声明了 abiVersion）或调用方显式启用时才注入策略；
+    // v0.2 插件未声明 permissions，注入空策略会按「默认拒绝」把它的
+    // HTTP 全部掐死（compatV02 语义：无权限声明 = 继承宿主策略）。
+    _http = GrainHttpClient(allowedHosts: allowedHosts, policy: policy);
   }
 
   @override
@@ -85,14 +106,30 @@ class GrainPlugin implements SourceProvider {
   final WasmMemory memory;
 
   /// 元数据（custom section "grain.metadata" 优先，其次 metadata_json）。
+  ///
+  /// 保持原始 JSON 文本供 grain_video 等调用方直接读取（向后兼容）。
   @override
   final String metadata;
+
+  /// 已校验的 metadata（v1 协议层产物）；插件未提供 metadata 文本时为 null。
+  ///
+  /// 校验失败不会走到这里——[instantiate] 抛 [AbiError]。
+  final GrainPluginMetadata? parsedMetadata;
+
   final Map<String, WasmFunction> _functions;
 
   late final GrainHttpClient _http;
 
   /// host handle 空间，取值 (0, 0x4000_0000) 与 guest task handle 区分。
-  final Map<int, _HostResult> _hostResults = {};
+  ///
+  /// 条目带登记时间：表满时先按 [hostResultTtl] 回收「过期且已落定」的条目
+  /// （0.3 / AC12），而不是让表永久打满（Critic M4）。未落定条目永不回收，
+  /// 避免清掉在途 HTTP 请求。
+  final HostResultTable<_HostResult> _hostResults =
+      HostResultTable<_HostResult>(
+        ttl: hostResultTtl,
+        isSettled: (r) => r.isCompleted,
+      );
   int _nextHostHandle = 1;
 
   /// 本实例打开过、尚未关闭的 docId（契约 §3：dispose 必须全部释放）。
@@ -145,6 +182,10 @@ class GrainPlugin implements SourceProvider {
   ///   前自动充值，实现「单次调用燃料上限」语义。
   /// - [permission]：v1 权限声明（metadata.permissions）；非 null 时按三元组
   ///   放行 HTTP，未声明的模型走 [allowedHosts] 兼容路径。
+  /// - [enforceMetadata]：强制把 metadata.permissions 编译成 [GrainHostPolicy]
+  ///   并注入 HTTP 客户端，即使插件未声明 `abiVersion`（v0.2）。默认 false——
+  ///   v0.2 插件没有 permission 字段，默认不注入以保持旧行为（compatV02）。
+  ///   v1 插件（`abiVersion >= 1`）自动启用。
   /// - [epochInterruption]：按**时间**中断（v1 阶段 1）。开启后每次同步
   ///   guest 调用前设置 deadline（[epochTickMillis] × 期望秒数），死循环
   ///   在 deadline 附近被 trap，不再依赖燃料耗尽。
@@ -154,6 +195,10 @@ class GrainPlugin implements SourceProvider {
   ///   访问内网）；null 则不限制（插件模型默认可达任意地址，见 SECURITY.md）。
   /// - [logger]：该插件的日志接收器（默认 [DefaultGrainLogger]）；无论注入
   ///   什么实现，guest 日志与宿主侧事件都会先进每插件日志环 [logs]。
+  /// - [allowPrivateNetwork]：显式放行私有网段（默认拒绝）。插件 metadata
+  ///   里声明私有 host 也**不会**自动放行（AC10）。
+  /// - [enforceMetadata]：对未声明 abiVersion 的 v0.2 插件也强制 metadata
+  ///   校验与权限策略（默认只在 `abiVersion >= 1` 时生效）。
   static Future<GrainPlugin> instantiate(
     String path, {
     bool consumeFuel = false,
@@ -162,7 +207,9 @@ class GrainPlugin implements SourceProvider {
     bool epochInterruption = false,
     int? epochTickMillis,
     int? maxMemoryBytes,
+    bool allowPrivateNetwork = false,
     Set<String>? allowedHosts,
+    bool enforceMetadata = false,
     GrainLogger? logger,
   }) async {
     if (perCallFuel != null && !consumeFuel) {
@@ -175,6 +222,8 @@ class GrainPlugin implements SourceProvider {
         .last
         .replaceAll('.wasm', '');
     final metadataSection = WasmBinary.customSection(bytes, 'grain.metadata');
+    // metadata 里的 maxMemoryBytes 在没有显式参数时下发给后端配额（AC9）。
+    final declaredMaxMemory = _declaredMaxMemoryBytes(metadataSection);
 
     final module = await compileWasmModule(
       bytes,
@@ -187,7 +236,7 @@ class GrainPlugin implements SourceProvider {
       epochTickMillis: epochInterruption
           ? (epochTickMillis ?? kDefaultEpochTickMillis)
           : null,
-      maxMemoryBytes: maxMemoryBytes,
+      maxMemoryBytes: maxMemoryBytes ?? declaredMaxMemory,
     );
 
     // 只注册模块实际声明的 import（如 panic_test 不引用 grain 模块）。
@@ -195,90 +244,40 @@ class GrainPlugin implements SourceProvider {
         .getImports()
         .map((i) => '${i.module}.${i.name}')
         .toSet();
-    void addImportIfDeclared(String name, WasmFunction fn) {
-      if (declared.contains('grain.$name')) {
-        builder.addImport('grain', name, fn);
-      }
-    }
 
     // Imports fire during guest execution, after instantiation completes,
     // so a late-bound reference to the plugin under construction is safe.
     late final GrainPlugin plugin;
 
-    addImportIfDeclared(
-      'grain_log',
-      WasmFunction.voidReturn(
-        (int level, int ptr, int len) => plugin._log(level, ptr, len),
-        params: const [ValueTy.i32, ValueTy.i32, ValueTy.i32],
-      ),
-    );
-    addImportIfDeclared(
-      'grain_http_request',
-      WasmFunction(
-        (int reqPtr, int reqLen) => plugin._httpRequest(reqPtr, reqLen),
-        params: const [ValueTy.i32, ValueTy.i32],
-        results: const [ValueTy.i32],
-      ),
-    );
-    addImportIfDeclared(
-      'grain_xpath_query',
-      WasmFunction(
-        (int htmlPtr, int htmlLen, int xpathPtr, int xpathLen) =>
-            plugin._xpathQuery(htmlPtr, htmlLen, xpathPtr, xpathLen),
-        params: const [ValueTy.i32, ValueTy.i32, ValueTy.i32, ValueTy.i32],
-        results: const [ValueTy.i32],
-      ),
-    );
-    addImportIfDeclared(
-      'grain_crypto_md5',
-      WasmFunction(
-        (int ptr, int len) => plugin._cryptoMd5(ptr, len),
-        params: const [ValueTy.i32, ValueTy.i32],
-        results: const [ValueTy.i32],
-      ),
-    );
-    addImportIfDeclared(
-      'grain_crypto_base64_encode',
-      WasmFunction(
-        (int ptr, int len) => plugin._cryptoBase64(ptr, len),
-        params: const [ValueTy.i32, ValueTy.i32],
-        results: const [ValueTy.i32],
-      ),
-    );
-    addImportIfDeclared(
-      'grain_event_wait',
-      WasmFunction(
-        (int handle, int bufPtr, int bufCap) =>
-            plugin._eventWait(handle, bufPtr, bufCap),
-        params: const [ValueTy.i32, ValueTy.i32, ValueTy.i32],
-        results: const [ValueTy.i32],
-      ),
-    );
-    addImportIfDeclared(
-      'grain_doc_open',
-      WasmFunction(
-        (int htmlPtr, int htmlLen) => plugin._docOpen(htmlPtr, htmlLen),
-        params: const [ValueTy.i32, ValueTy.i32],
-        results: const [ValueTy.i32],
-      ),
-    );
-    addImportIfDeclared(
-      'grain_doc_extract',
-      WasmFunction(
-        (int docId, int reqPtr, int reqLen) =>
-            plugin._docExtract(docId, reqPtr, reqLen),
-        params: const [ValueTy.i32, ValueTy.i32, ValueTy.i32],
-        results: const [ValueTy.i32],
-      ),
-    );
-    addImportIfDeclared(
-      'grain_doc_close',
-      WasmFunction(
-        (int docId) => plugin._docClose(docId),
-        params: const [ValueTy.i32],
-        results: const [ValueTy.i32],
-      ),
-    );
+    // v1 能力层装配（G2）：九个硬编码 import 中除 `grain_event_wait` 外
+    // 全部来自能力注册表。event_wait 是异步桥本体（guest 同步取结果），
+    // 不属于任何能力的纯函数契约，留在本类；`grain_now` 由 ClockCapability
+    // 提供（v1 新增，模块声明才会链接）。
+    //
+    // 装配发生在 builder.build() 之前，此时 GrainPlugin 尚未构造完成，故经
+    // 延迟代理传入（能力 build() 只捕获宿主引用，调用发生在 guest 执行期）。
+    final capabilityHost = _DeferredCapabilityHost(() => plugin);
+    for (final built in CapabilityRegistry.standard().buildImports(
+      declared,
+      capabilityHost,
+    )) {
+      builder.addImport('grain', built.name, built.function);
+    }
+
+    // 异步桥：guest 在 Pending 时同步调用，宿主把已完成 Future 的响应
+    // 写进 guest buf。这是 host_runtime 的核心机制，不是能力。
+    if (declared.contains('grain.grain_event_wait')) {
+      builder.addImport(
+        'grain',
+        'grain_event_wait',
+        WasmFunction(
+          (int handle, int bufPtr, int bufCap) =>
+              plugin._eventWait(handle, bufPtr, bufCap),
+          params: const [ValueTy.i32, ValueTy.i32, ValueTy.i32],
+          results: const [ValueTy.i32],
+        ),
+      );
+    }
 
     // 燃料计量下，实例化（start 函数）与随后的 metadata_json 调用都会烧
     // 燃料：初始预算必须在 build 之前注入。fuelAmount 是累计预算，
@@ -362,18 +361,101 @@ class GrainPlugin implements SourceProvider {
       }
     }
 
+    // v1 协议校验（G2）：v1 插件必须给出合法 metadata；v0.2 插件允许缺省
+    // （compatV02：按 v0 处理，能力/权限均继承宿主策略）。校验失败是协议
+    // 违例 → AbiError。warning 先缓冲，插件实例建好后回放到日志环，便于
+    // 排障时间线回溯（此时还没有可用的 logger/日志环）。
+    GrainPluginMetadata? parsedMetadata;
+    final metadataWarnings = <String>[];
+    if (metadata.isNotEmpty) {
+      try {
+        parsedMetadata = GrainPluginMetadata.parse(
+          metadata,
+          onWarning: metadataWarnings.add,
+        );
+      } catch (e) {
+        // 校验失败 = 协议违例：MetadataFormatException / FormatException
+        // （abiVersion 类型错）/ AbiVersionException（版本过高）统一 AbiError。
+        // 实例已 build，装载失败须回收，避免原生内存挂在无人持有的对象上。
+        instance.dispose();
+        if (e is AbiVersionException) {
+          throw AbiError(name, 'ABI version mismatch', detail: e.toString());
+        }
+        throw AbiError(
+          name,
+          'invalid plugin metadata: '
+          '${e is MetadataFormatException ? e.message : e}',
+          detail: metadata,
+        );
+      }
+    } else if (enforceMetadata) {
+      instance.dispose();
+      throw AbiError(
+        name,
+        'plugin has no metadata but metadata enforcement is enabled',
+        detail:
+            'v1 plugins must embed "grain.metadata" or export metadata_json',
+      );
+    }
+
+    // 策略注入：v1 插件（abiVersion >= 1）或调用方显式 enforceMetadata 时，
+    // 把 permissions 编译成 GrainHostPolicy 并交给 HTTP 客户端；v0.2 插件
+    // 未声明 permissions，注入空策略 = 「全部拒绝」会破坏其网络能力。
+    GrainHostPolicy? policy;
+    final v1 = parsedMetadata != null && parsedMetadata.abiVersion >= 1;
+    if ((v1 || enforceMetadata) && parsedMetadata != null) {
+      // 私有网段默认拒绝（AC10）：metadata 里显式写私有 host 也不例外，
+      // 必须由调用方用 allowPrivateNetwork 显式放行——否则插件只要声明
+      // `net: ["https://127.0.0.1:8080"]` 就能访问本机服务。
+      try {
+        policy = GrainHostPolicy.fromPermissions(
+          parsedMetadata.permissions,
+          allowPrivateNetwork: allowPrivateNetwork,
+        );
+        // 装载期拒绝私有网段（AC10）：声明即拒，而不是等到运行时由 HTTP
+        // 客户端拒绝。否则插件可以借「声明了所以放行」的错觉试探内网。
+        if (!allowPrivateNetwork) {
+          for (final rule in policy.netRules) {
+            if (!rule.isWildcard &&
+                GrainHostPolicy.isPrivateHost(rule.hostPattern)) {
+              instance.dispose();
+              throw AbiError(
+                name,
+                'permissions.net declares a private host: '
+                '${rule.hostPattern}',
+                detail:
+                    'private network access requires allowPrivateNetwork: true',
+              );
+            }
+          }
+        }
+      } on PolicyFormatException catch (e) {
+        instance.dispose();
+        throw AbiError(
+          name,
+          'invalid metadata permissions: ${e.message}',
+          detail: e.toString(),
+        );
+      }
+    }
+
     plugin = GrainPlugin._(
       name: name,
       module: module,
       instance: instance,
       memory: memory,
       metadata: metadata,
+      parsedMetadata: parsedMetadata,
       functions: functions,
       initialFuel: fuelAmount,
       perCallFuel: perCallFuel,
       allowedHosts: allowedHosts,
+      policy: policy,
       logger: logger ?? DefaultGrainLogger(),
     );
+    for (final message in metadataWarnings) {
+      plugin._record(2, 'metadata warning: $message');
+    }
     if (epochInterruption) {
       final tick = epochTickMillis ?? kDefaultEpochTickMillis;
       plugin._epochTickMillis = tick;
@@ -394,6 +476,29 @@ class GrainPlugin implements SourceProvider {
 
   /// 待消费宿主结果表上限：防插件狂发请求不消费导致的宿主内存膨胀。
   static const int maxPendingHostResults = 64;
+
+  /// 未消费结果条目的存活上限：表满时先回收超过该时长且已落定的条目
+  /// （阶段 0.3 / AC12）。60s = 2 × pump 默认预算（30s）：guest 只能在活动
+  /// 调用内到达 event_wait，超过两倍预算仍未读走的条目必属被放弃的调用。
+  static const Duration hostResultTtl = Duration(seconds: 60);
+
+  /// 从 custom section 里取 metadata 声明的 maxMemoryBytes（缺失/非法返回 null）。
+  ///
+  /// 只读不校验其它字段：完整校验在 [GrainPluginMetadata.parse]，这里只为
+  /// 在 builder 构造前拿到内存配额（AC9）。
+  static int? _declaredMaxMemoryBytes(String? section) {
+    if (section == null || section.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(section);
+      if (decoded is Map<String, dynamic>) {
+        final value = decoded['maxMemoryBytes'];
+        if (value is int && value > 0) return value;
+      }
+    } on FormatException {
+      // 非法 JSON 交给后续 metadata 解析统一报错。
+    }
+    return null;
+  }
 
   /// 每插件日志环上限：满了丢最旧。
   static const int maxLogEntries = 500;
@@ -600,290 +705,80 @@ class GrainPlugin implements SourceProvider {
     return utf8.decode(view.sublist(ptr, ptr + len));
   }
 
+  @override
   Uint8List readBytes(int ptr, int len) =>
       Uint8List.sublistView(memory.view, ptr, ptr + len);
 
+  @override
   String readStr(int ptr, int len) => utf8.decode(readBytes(ptr, len));
 
-  void _log(int level, int ptr, int len) {
-    // import 回调里抛异常会直接 segfault 整个进程（grain_wasm 实测），必须兜死。
-    try {
-      _record(level, readStr(ptr, len));
-    } catch (e) {
-      _record(3, 'log decode failed', error: e);
-    }
+  // ---- CapabilityHost 实现（v1 能力层装配入口，见 capability/）----------
+  //
+  // 九个 grain import 中除 event_wait（异步桥本体，见 instantiate）外都由
+  // CapabilityRegistry.standard().buildImports 按模块实际 import 装配；下面
+  // 只暴露能力实现所需的宿主状态，语义与原私有方法逐一对应（log / http /
+  // xpath / crypto / doc 的实现已迁入 capability/capabilities/）。
+
+  @override
+  String get pluginName => name;
+
+  /// 登记一个待完成 host handle；结果表打满（插件发请求不消费）返回 null，
+  /// 能力层据此回 `fuel` 信封，防宿主内存膨胀。
+  @override
+  int? registerPending() => _registerHostResult();
+
+  /// 登记已完成结果（同步能力路径）。与原件一致：不检查结果表上限。
+  @override
+  int registerCompleted(String responseJson) => _completeSync(responseJson);
+
+  /// 回填待完成 handle 的响应；handle 已失效（dispose 清表 / 重复完成）时
+  /// 静默丢弃——能力层的异步回调可能晚于 dispose 返回。
+  @override
+  void complete(int handle, String responseJson) {
+    final result = _hostResults.valueOf(handle);
+    if (result == null || result.isCompleted) return;
+    result.complete(responseJson);
   }
 
-  int _httpRequest(int reqPtr, int reqLen) {
-    // 全函数兜底：readStr 解码失败等异常穿出 FFI 会 segfault 宿主进程。
-    try {
-      final reqJson = readStr(reqPtr, reqLen);
-      if (_hostResults.length >= maxPendingHostResults) {
-        // 结果表打满（插件发请求不消费）：拒绝新请求，防宿主内存膨胀。
-        // 沙箱资源冲突 → code "fuel"（SandboxError）。
-        _record(2, 'host result table full, rejecting request: $reqJson');
-        return _completeSync(
-          jsonEncode({
-            'code': 'fuel',
-            'message': 'host result table full (cap $maxPendingHostResults)',
-          }),
-        );
-      }
-      final handle = _nextHostHandle++;
-      assert(handle < guestHandleBase);
-      final result = _HostResult();
-      _hostResults[handle] = result;
-      unawaited(_runHttp(result, reqJson));
-      return handle;
-    } catch (e) {
-      // 插件发来的请求形状不符 = 协议违例 → code "abi"。
-      _record(3, 'http request decode failed', error: e);
-      return _completeSync(
-        jsonEncode({'code': 'abi', 'message': 'invalid request: $e'}),
-      );
-    }
-  }
+  @override
+  void record(int level, String msg, {Object? error}) =>
+      _record(level, msg, error: error);
 
-  Future<void> _runHttp(_HostResult result, String reqJson) async {
-    try {
-      final req = jsonDecode(reqJson) as Map<String, dynamic>;
-      final url = req['url'] as String;
-      final response = await _http.request(
-        url: url,
-        method: (req['method'] as String?) ?? 'GET',
-        headers: (req['headers'] as Map?)?.cast<String, dynamic>(),
-        body: (req['body'] as String?)?.isNotEmpty == true
-            ? req['body'] as String
-            : null,
-      );
-      result.complete(
-        jsonEncode({
-          'status': response.statusCode,
-          'body': response.body,
-          'headers': response.headers,
-        }),
-      );
-    } on HostNotAllowedException catch (e) {
-      _record(2, 'host not allowed: ${e.host}', error: e);
-      result.complete(
-        jsonEncode({
-          'code': 'permission',
-          'message': 'host not allowed: ${e.host}',
-        }),
-      );
-    } on DioException catch (e) {
-      _record(3, 'http request failed', error: e);
-      // 能力层失败：能拿到源站状态码就带上（guest 可区分风控/超时）。
-      final status = e.response?.statusCode;
-      result.complete(
-        jsonEncode({
-          'code': 'http',
-          'message': e.toString(),
-          if (status != null) 'httpStatus': status,
-        }),
-      );
-    } catch (e) {
-      _record(3, 'http request failed', error: e);
-      result.complete(jsonEncode({'code': 'http', 'message': e.toString()}));
-    }
-  }
+  @override
+  bool get isDisposed => _disposed;
 
-  /// `grain_doc_open(html_ptr, html_len)` → 异步交给 Worker isolate 解析。
-  int _docOpen(int htmlPtr, int htmlLen) {
-    try {
-      final bytes = readBytes(htmlPtr, htmlLen);
-      // 契约 §0：M1-Step1 只保证合法 UTF-8；畸形字节宽松解码而非抛错。
-      final html = utf8.decode(bytes, allowMalformed: true);
-      final handle = _registerHostResult();
-      if (handle == null) return _tableFull();
-      unawaited(_runDocOpen(_hostResults[handle]!, html, htmlLen));
-      return handle;
-    } catch (e) {
-      _record(3, 'doc open read failed', error: e);
-      return _completeSync(
-        jsonEncode({'code': 'abi', 'message': 'invalid html buffer: $e'}),
-      );
-    }
-  }
+  /// 与宿主共享同一实例：dispose 的 doc 归属释放语义不变。
+  @override
+  Set<int> get docIds => _docIds;
 
-  Future<void> _runDocOpen(_HostResult result, String html, int byteLen) async {
-    try {
-      final docId = await DocWorker.instance.open(html);
-      if (_disposed) {
-        // dispose 已释放过归属集合：迟到的 open 结果直接回收，避免泄漏。
-        unawaited(_runDocClose(docId));
-        result.complete(
-          jsonEncode({'code': 'abi', 'message': 'plugin disposed'}),
-        );
-        return;
-      }
-      _docIds.add(docId);
-      result.complete(jsonEncode({'docId': docId, 'bytes': byteLen}));
-    } on DocLimitException catch (e) {
-      _record(2, 'doc open limit: ${e.message}');
-      result.complete(jsonEncode({'code': 'fuel', 'message': e.message}));
-    } on DocWorkerException catch (e) {
-      _record(2, 'doc open rejected: ${e.message}');
-      result.complete(jsonEncode({'code': e.code, 'message': e.message}));
-    } catch (e) {
-      _record(3, 'doc open failed', error: e);
-      result.complete(jsonEncode({'code': 'abi', 'message': 'doc open: $e'}));
-    }
-  }
+  /// 连接池生命周期仍由 [dispose] 收尾，能力层不接管。
+  @override
+  GrainHttpClient get httpClient => _http;
 
-  /// `grain_doc_extract(doc_id, req_ptr, req_len)` → Worker 上执行提取。
-  int _docExtract(int docId, int reqPtr, int reqLen) {
-    try {
-      final reqJson = readStr(reqPtr, reqLen);
-      final handle = _registerHostResult();
-      if (handle == null) return _tableFull();
-      unawaited(_runDocExtract(_hostResults[handle]!, docId, reqJson));
-      return handle;
-    } catch (e) {
-      _record(3, 'doc extract request decode failed', error: e);
-      return _completeSync(
-        jsonEncode({'code': 'abi', 'message': 'invalid request: $e'}),
-      );
-    }
-  }
-
-  Future<void> _runDocExtract(
-    _HostResult result,
-    int docId,
-    String reqJson,
-  ) async {
-    try {
-      if (!_docIds.contains(docId)) {
-        result.complete(
-          jsonEncode({
-            'code': 'abi',
-            'message': 'docId $docId not opened by this plugin',
-          }),
-        );
-        return;
-      }
-      final decoded = jsonDecode(reqJson);
-      if (decoded is! Map<String, dynamic>) {
-        result.complete(
-          jsonEncode({'code': 'abi', 'message': 'request must be an object'}),
-        );
-        return;
-      }
-      final response = await DocWorker.instance.extract(docId, decoded);
-      result.complete(jsonEncode({'rows': response['rows'] ?? const []}));
-    } on DocLimitException catch (e) {
-      _record(2, 'doc extract limit: ${e.message}');
-      result.complete(jsonEncode({'code': 'fuel', 'message': e.message}));
-    } on DocWorkerException catch (e) {
-      _record(2, 'doc extract rejected: ${e.message}');
-      result.complete(jsonEncode({'code': e.code, 'message': e.message}));
-    } catch (e) {
-      _record(3, 'doc extract failed', error: e);
-      result.complete(
-        jsonEncode({'code': 'abi', 'message': 'doc extract: $e'}),
-      );
-    }
-  }
-
-  /// `grain_doc_close(doc_id)` → 释放 Worker 侧 DOM。
-  int _docClose(int docId) {
-    try {
-      if (!_docIds.contains(docId)) {
-        return _completeSync(
-          jsonEncode({
-            'code': 'abi',
-            'message': 'docId $docId not opened by this plugin',
-          }),
-        );
-      }
-      // 先移除归属再异步 close：释放是生命周期收尾，Worker 侧异常只记日志。
-      _docIds.remove(docId);
-      unawaited(_runDocClose(docId));
-      return _completeSync('{"ok":true}');
-    } catch (e) {
-      _record(3, 'doc close failed', error: e);
-      return _completeSync(jsonEncode({'code': 'abi', 'message': '$e'}));
-    }
-  }
-
-  Future<void> _runDocClose(int docId) async {
-    try {
-      await DocWorker.instance.close(docId);
-    } catch (e) {
-      _record(3, 'doc close failed on worker (docId $docId)', error: e);
-    }
-  }
-
-  /// 登记一个新的 host handle，返回其编号；结果表打满返回 null。
+  /// 登记一个新的 host handle，返回其编号；表满且无可回收条目时返回 null。
+  ///
+  /// 拒绝时不消耗 handle：编号只在登记成功后推进。
   int? _registerHostResult() {
-    if (_hostResults.length >= maxPendingHostResults) {
+    final handle = _nextHostHandle;
+    assert(handle < guestHandleBase);
+    if (!_hostResults.register(
+      handle,
+      _HostResult(),
+      cap: maxPendingHostResults,
+    )) {
       _record(2, 'host result table full, rejecting doc request');
       return null;
     }
-    final handle = _nextHostHandle++;
-    assert(handle < guestHandleBase);
-    _hostResults[handle] = _HostResult();
+    _nextHostHandle = handle + 1;
     return handle;
-  }
-
-  int _tableFull() => _completeSync(
-    jsonEncode({
-      'code': 'fuel',
-      'message': 'host result table full (cap $maxPendingHostResults)',
-    }),
-  );
-
-  int _xpathQuery(int htmlPtr, int htmlLen, int xpathPtr, int xpathLen) {
-    final handle = _nextHostHandle++;
-    final result = _HostResult();
-    _hostResults[handle] = result;
-    try {
-      final html = readStr(htmlPtr, htmlLen);
-      final xpath = readStr(xpathPtr, xpathLen);
-      final query = HtmlXPath.html(html).query(xpath);
-      result.complete(
-        jsonEncode({
-          'results': [for (final node in query.nodes) node.text ?? ''],
-        }),
-      );
-    } catch (e) {
-      // 非法 xpath/html 入参 = 协议违例 → code "abi"。
-      _record(3, 'xpath query failed', error: e);
-      result.complete(
-        jsonEncode({'code': 'abi', 'message': 'xpath failed: $e'}),
-      );
-    }
-    return handle;
-  }
-
-  int _cryptoMd5(int ptr, int len) {
-    try {
-      final digest = md5.convert(readBytes(ptr, len)).toString();
-      return _completeSync(jsonEncode({'value': digest}));
-    } catch (e) {
-      _record(3, 'md5 failed', error: e);
-      return _completeSync(
-        jsonEncode({'code': 'abi', 'message': 'md5 failed: $e'}),
-      );
-    }
-  }
-
-  int _cryptoBase64(int ptr, int len) {
-    try {
-      return _completeSync(
-        jsonEncode({'value': base64Encode(readBytes(ptr, len))}),
-      );
-    } catch (e) {
-      _record(3, 'base64 failed', error: e);
-      return _completeSync(
-        jsonEncode({'code': 'abi', 'message': 'base64 failed: $e'}),
-      );
-    }
   }
 
   int _completeSync(String responseJson) {
-    final handle = _nextHostHandle++;
-    _hostResults[handle] = _HostResult()..complete(responseJson);
+    final handle = _nextHostHandle;
+    assert(handle < guestHandleBase);
+    _nextHostHandle = handle + 1;
+    // 同步路径沿用旧语义：不检查上限（调用方立即消费，不占表）。
+    _hostResults.register(handle, _HostResult()..complete(responseJson));
     return handle;
   }
 
@@ -893,7 +788,7 @@ class GrainPlugin implements SourceProvider {
   /// 这里兜成 -2 未知 handle，错误细节走宿主日志。
   int _eventWait(int handle, int bufPtr, int bufCap) {
     try {
-      final result = _hostResults[handle];
+      final result = _hostResults.valueOf(handle);
       if (result == null) return -2;
       if (!result.isCompleted) return 0;
       final bytes = utf8.encode(result.response);
@@ -1001,4 +896,50 @@ class LogEntry {
     final e = error == null ? '' : ' ($error)';
     return '${ts.toIso8601String()} [$level] $msg$e';
   }
+}
+
+/// 装载期的 [CapabilityHost] 延迟代理。
+///
+/// `instantiate` 必须在 `builder.build()` 之前装配 import，而 GrainPlugin
+/// 依赖 build 产物才能构造；能力实现的 `build()` 只捕获宿主引用、真正调用
+/// 发生在 guest 执行期（此时实例已就绪），故代理持有取实例的闭包即可。
+class _DeferredCapabilityHost implements CapabilityHost {
+  _DeferredCapabilityHost(this._resolve);
+
+  final GrainPlugin Function() _resolve;
+
+  GrainPlugin get _plugin => _resolve();
+
+  @override
+  String get pluginName => _plugin.pluginName;
+
+  @override
+  Uint8List readBytes(int ptr, int len) => _plugin.readBytes(ptr, len);
+
+  @override
+  String readStr(int ptr, int len) => _plugin.readStr(ptr, len);
+
+  @override
+  int? registerPending() => _plugin.registerPending();
+
+  @override
+  int registerCompleted(String responseJson) =>
+      _plugin.registerCompleted(responseJson);
+
+  @override
+  void complete(int handle, String responseJson) =>
+      _plugin.complete(handle, responseJson);
+
+  @override
+  void record(int level, String msg, {Object? error}) =>
+      _plugin.record(level, msg, error: error);
+
+  @override
+  bool get isDisposed => _plugin.isDisposed;
+
+  @override
+  Set<int> get docIds => _plugin.docIds;
+
+  @override
+  GrainHttpClient get httpClient => _plugin.httpClient;
 }
