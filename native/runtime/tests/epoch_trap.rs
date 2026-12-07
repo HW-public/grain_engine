@@ -23,7 +23,9 @@ fn epoch_trap_is_a_typed_error() {
     let module = Module::new(&engine, wat).unwrap();
     let mut store = Store::new(&engine, ());
     let instance = Instance::new(&mut store, &module, &[]).unwrap();
-    let spin = instance.get_typed_func::<(), ()>(&mut store, "spin").unwrap();
+    let spin = instance
+        .get_typed_func::<(), ()>(&mut store, "spin")
+        .unwrap();
 
     // Ticker: bump the epoch every 20 ms until stopped.
     let stop = Arc::new(AtomicBool::new(false));
@@ -46,8 +48,13 @@ fn epoch_trap_is_a_typed_error() {
 
     let err = result.expect_err("spin must trap on epoch deadline");
     let msg = format!("{err:?}");
-    assert!(msg.contains("epoch") || msg.contains("interrupt") || msg.contains("deadline"),
-        "unexpected trap kind: {msg}");
-    assert!(elapsed < std::time::Duration::from_secs(5), "took {elapsed:?}");
+    assert!(
+        msg.contains("epoch") || msg.contains("interrupt") || msg.contains("deadline"),
+        "unexpected trap kind: {msg}"
+    );
+    assert!(
+        elapsed < std::time::Duration::from_secs(5),
+        "took {elapsed:?}"
+    );
     eprintln!("epoch trap after {elapsed:?}: {msg}");
 }

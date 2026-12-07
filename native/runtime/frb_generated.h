@@ -14,6 +14,12 @@ void store_dart_post_cobject(DartPostCObjectFnType ptr);
 // EXTRA END
 typedef struct _Dart_Handle* Dart_Handle;
 
+/**
+ * Default per-instance memory quota (16 MiB), kept in sync with the Dart
+ * protocol layer's `GrainPluginMetadata.defaultMaxMemoryBytes`.
+ */
+#define DEFAULT_MAX_MEMORY_BYTES ((16 * 1024) * 1024)
+
 typedef struct wire_cst_atomics {
   uintptr_t field0;
 } wire_cst_atomics;
@@ -63,6 +69,8 @@ typedef struct wire_cst_module_config {
   bool *bulk_memory;
   bool *reference_types;
   bool *consume_fuel;
+  bool *epoch_interruption;
+  int64_t *max_memory_bytes;
   struct wire_cst_module_config_wasmi *wasmi;
   struct wire_cst_module_config_wasmtime *wasmtime;
 } wire_cst_module_config;
@@ -76,48 +84,6 @@ typedef struct wire_cst_memory_ty {
   uint32_t minimum;
   uint32_t *maximum;
 } wire_cst_memory_ty;
-
-typedef struct wire_cst_list_prim_u_8_strict {
-  uint8_t *ptr;
-  int32_t len;
-} wire_cst_list_prim_u_8_strict;
-
-typedef struct wire_cst_list_String {
-  struct wire_cst_list_prim_u_8_strict **ptr;
-  int32_t len;
-} wire_cst_list_String;
-
-typedef struct wire_cst_env_variable {
-  struct wire_cst_list_prim_u_8_strict *name;
-  struct wire_cst_list_prim_u_8_strict *value;
-} wire_cst_env_variable;
-
-typedef struct wire_cst_list_env_variable {
-  struct wire_cst_env_variable *ptr;
-  int32_t len;
-} wire_cst_list_env_variable;
-
-typedef struct wire_cst_preopened_dir {
-  struct wire_cst_list_prim_u_8_strict *wasm_guest_path;
-  struct wire_cst_list_prim_u_8_strict *host_path;
-} wire_cst_preopened_dir;
-
-typedef struct wire_cst_list_preopened_dir {
-  struct wire_cst_preopened_dir *ptr;
-  int32_t len;
-} wire_cst_list_preopened_dir;
-
-typedef struct wire_cst_wasi_config_native {
-  bool capture_stdout;
-  bool capture_stderr;
-  bool inherit_stdin;
-  bool inherit_env;
-  bool inherit_args;
-  struct wire_cst_list_String *args;
-  struct wire_cst_list_env_variable *env;
-  struct wire_cst_list_String *preopened_files;
-  struct wire_cst_list_preopened_dir *preopened_dirs;
-} wire_cst_wasi_config_native;
 
 typedef struct wire_cst_grain_wasm_instance_id {
   uint32_t field0;
@@ -143,6 +109,11 @@ typedef struct wire_cst_WasmVal_f32 {
 typedef struct wire_cst_WasmVal_f64 {
   double field0;
 } wire_cst_WasmVal_f64;
+
+typedef struct wire_cst_list_prim_u_8_strict {
+  uint8_t *ptr;
+  int32_t len;
+} wire_cst_list_prim_u_8_strict;
 
 typedef struct wire_cst_WasmVal_v128 {
   struct wire_cst_list_prim_u_8_strict *field0;
@@ -233,6 +204,43 @@ typedef struct wire_cst_list_module_import {
   struct wire_cst_module_import *ptr;
   int32_t len;
 } wire_cst_list_module_import;
+
+typedef struct wire_cst_list_String {
+  struct wire_cst_list_prim_u_8_strict **ptr;
+  int32_t len;
+} wire_cst_list_String;
+
+typedef struct wire_cst_env_variable {
+  struct wire_cst_list_prim_u_8_strict *name;
+  struct wire_cst_list_prim_u_8_strict *value;
+} wire_cst_env_variable;
+
+typedef struct wire_cst_list_env_variable {
+  struct wire_cst_env_variable *ptr;
+  int32_t len;
+} wire_cst_list_env_variable;
+
+typedef struct wire_cst_preopened_dir {
+  struct wire_cst_list_prim_u_8_strict *wasm_guest_path;
+  struct wire_cst_list_prim_u_8_strict *host_path;
+} wire_cst_preopened_dir;
+
+typedef struct wire_cst_list_preopened_dir {
+  struct wire_cst_preopened_dir *ptr;
+  int32_t len;
+} wire_cst_list_preopened_dir;
+
+typedef struct wire_cst_wasi_config_native {
+  bool capture_stdout;
+  bool capture_stderr;
+  bool inherit_stdin;
+  bool inherit_env;
+  bool inherit_args;
+  struct wire_cst_list_String *args;
+  struct wire_cst_list_env_variable *env;
+  struct wire_cst_list_String *preopened_files;
+  struct wire_cst_list_preopened_dir *preopened_dirs;
+} wire_cst_wasi_config_native;
 
 typedef struct wire_cst_func_ty {
   struct wire_cst_list_value_ty *parameters;
@@ -333,34 +341,6 @@ typedef struct wire_cst_compare_exchange_result {
   int64_t value;
 } wire_cst_compare_exchange_result;
 
-typedef struct wire_cst_ParallelExec_Ok {
-  struct wire_cst_list_wasm_val *field0;
-} wire_cst_ParallelExec_Ok;
-
-typedef struct wire_cst_ParallelExec_Err {
-  struct wire_cst_list_prim_u_8_strict *field0;
-} wire_cst_ParallelExec_Err;
-
-typedef struct wire_cst_ParallelExec_Call {
-  struct wire_cst_function_call *field0;
-} wire_cst_ParallelExec_Call;
-
-typedef union ParallelExecKind {
-  struct wire_cst_ParallelExec_Ok Ok;
-  struct wire_cst_ParallelExec_Err Err;
-  struct wire_cst_ParallelExec_Call Call;
-} ParallelExecKind;
-
-typedef struct wire_cst_parallel_exec {
-  int32_t tag;
-  union ParallelExecKind kind;
-} wire_cst_parallel_exec;
-
-typedef struct wire_cst_pointer_and_length {
-  int64_t pointer;
-  int64_t length;
-} wire_cst_pointer_and_length;
-
 typedef struct wire_cst_wasm_features {
   bool mutable_global;
   bool saturating_float_to_int;
@@ -392,459 +372,497 @@ typedef struct wire_cst_grain_wasmtime_features {
   struct wire_cst_wasm_features default_features;
 } wire_cst_grain_wasmtime_features;
 
-void frbgen_grain_wasm_wire__crate__atomics__atomics_add(int64_t port_,
-                                                       struct wire_cst_atomics *that,
-                                                       int64_t offset,
-                                                       int32_t kind,
-                                                       int64_t val,
-                                                       int32_t order);
+typedef struct wire_cst_ParallelExec_Ok {
+  struct wire_cst_list_wasm_val *field0;
+} wire_cst_ParallelExec_Ok;
 
-void frbgen_grain_wasm_wire__crate__atomics__atomics_and(int64_t port_,
-                                                       struct wire_cst_atomics *that,
-                                                       int64_t offset,
-                                                       int32_t kind,
-                                                       int64_t val,
-                                                       int32_t order);
+typedef struct wire_cst_ParallelExec_Err {
+  struct wire_cst_list_prim_u_8_strict *field0;
+} wire_cst_ParallelExec_Err;
 
-void frbgen_grain_wasm_wire__crate__atomics__atomics_compare_exchange(int64_t port_,
-                                                                    struct wire_cst_atomics *that,
-                                                                    int64_t offset,
-                                                                    int32_t kind,
-                                                                    int64_t current,
-                                                                    int64_t new_value,
-                                                                    int32_t success,
-                                                                    int32_t failure);
+typedef struct wire_cst_ParallelExec_Call {
+  struct wire_cst_function_call *field0;
+} wire_cst_ParallelExec_Call;
 
-void frbgen_grain_wasm_wire__crate__atomics__atomics_load(int64_t port_,
-                                                        struct wire_cst_atomics *that,
-                                                        int64_t offset,
-                                                        int32_t kind,
-                                                        int32_t order);
+typedef union ParallelExecKind {
+  struct wire_cst_ParallelExec_Ok Ok;
+  struct wire_cst_ParallelExec_Err Err;
+  struct wire_cst_ParallelExec_Call Call;
+} ParallelExecKind;
 
-void frbgen_grain_wasm_wire__crate__atomics__atomics_or(int64_t port_,
-                                                      struct wire_cst_atomics *that,
-                                                      int64_t offset,
-                                                      int32_t kind,
-                                                      int64_t val,
-                                                      int32_t order);
+typedef struct wire_cst_parallel_exec {
+  int32_t tag;
+  union ParallelExecKind kind;
+} wire_cst_parallel_exec;
 
-void frbgen_grain_wasm_wire__crate__atomics__atomics_store(int64_t port_,
-                                                         struct wire_cst_atomics *that,
-                                                         int64_t offset,
-                                                         int32_t kind,
-                                                         int64_t val,
-                                                         int32_t order);
+typedef struct wire_cst_pointer_and_length {
+  int64_t pointer;
+  int64_t length;
+} wire_cst_pointer_and_length;
 
-void frbgen_grain_wasm_wire__crate__atomics__atomics_sub(int64_t port_,
-                                                       struct wire_cst_atomics *that,
-                                                       int64_t offset,
-                                                       int32_t kind,
-                                                       int64_t val,
-                                                       int32_t order);
+void frbgen_grain_engine_wire__crate__atomics__atomics_add(int64_t port_,
+                                                           struct wire_cst_atomics *that,
+                                                           int64_t offset,
+                                                           int32_t kind,
+                                                           int64_t val,
+                                                           int32_t order);
 
-void frbgen_grain_wasm_wire__crate__atomics__atomics_swap(int64_t port_,
-                                                        struct wire_cst_atomics *that,
-                                                        int64_t offset,
-                                                        int32_t kind,
-                                                        int64_t val,
-                                                        int32_t order);
+void frbgen_grain_engine_wire__crate__atomics__atomics_and(int64_t port_,
+                                                           struct wire_cst_atomics *that,
+                                                           int64_t offset,
+                                                           int32_t kind,
+                                                           int64_t val,
+                                                           int32_t order);
 
-void frbgen_grain_wasm_wire__crate__atomics__atomics_xor(int64_t port_,
-                                                       struct wire_cst_atomics *that,
-                                                       int64_t offset,
-                                                       int32_t kind,
-                                                       int64_t val,
-                                                       int32_t order);
+void frbgen_grain_engine_wire__crate__atomics__atomics_compare_exchange(int64_t port_,
+                                                                        struct wire_cst_atomics *that,
+                                                                        int64_t offset,
+                                                                        int32_t kind,
+                                                                        int64_t current,
+                                                                        int64_t new_value,
+                                                                        int32_t success,
+                                                                        int32_t failure);
 
-void frbgen_grain_wasm_wire__crate__api__compile_wasm(int64_t port_,
-                                                    struct wire_cst_list_prim_u_8_loose *module_wasm,
-                                                    struct wire_cst_module_config *config);
+void frbgen_grain_engine_wire__crate__atomics__atomics_load(int64_t port_,
+                                                            struct wire_cst_atomics *that,
+                                                            int64_t offset,
+                                                            int32_t kind,
+                                                            int32_t order);
 
-WireSyncRust2DartDco frbgen_grain_wasm_wire__crate__api__compile_wasm_sync(struct wire_cst_list_prim_u_8_loose *module_wasm,
-                                                                         struct wire_cst_module_config *config);
+void frbgen_grain_engine_wire__crate__atomics__atomics_or(int64_t port_,
+                                                          struct wire_cst_atomics *that,
+                                                          int64_t offset,
+                                                          int32_t kind,
+                                                          int64_t val,
+                                                          int32_t order);
 
-WireSyncRust2DartDco frbgen_grain_wasm_wire__crate__api__compiled_module_create_shared_memory(struct wire_cst_compiled_module *that,
-                                                                                            struct wire_cst_memory_ty *memory_type);
+void frbgen_grain_engine_wire__crate__atomics__atomics_store(int64_t port_,
+                                                             struct wire_cst_atomics *that,
+                                                             int64_t offset,
+                                                             int32_t kind,
+                                                             int64_t val,
+                                                             int32_t order);
 
-WireSyncRust2DartDco frbgen_grain_wasm_wire__crate__api__compiled_module_get_module_exports(struct wire_cst_compiled_module *that);
+void frbgen_grain_engine_wire__crate__atomics__atomics_sub(int64_t port_,
+                                                           struct wire_cst_atomics *that,
+                                                           int64_t offset,
+                                                           int32_t kind,
+                                                           int64_t val,
+                                                           int32_t order);
 
-WireSyncRust2DartDco frbgen_grain_wasm_wire__crate__api__compiled_module_get_module_imports(struct wire_cst_compiled_module *that);
+void frbgen_grain_engine_wire__crate__atomics__atomics_swap(int64_t port_,
+                                                            struct wire_cst_atomics *that,
+                                                            int64_t offset,
+                                                            int32_t kind,
+                                                            int64_t val,
+                                                            int32_t order);
 
-WireSyncRust2DartDco frbgen_grain_wasm_wire__crate__api__module_builder(struct wire_cst_compiled_module *module,
-                                                                      uint32_t *num_threads,
-                                                                      struct wire_cst_wasi_config_native *wasi_config);
+void frbgen_grain_engine_wire__crate__atomics__atomics_xor(int64_t port_,
+                                                           struct wire_cst_atomics *that,
+                                                           int64_t offset,
+                                                           int32_t kind,
+                                                           int64_t val,
+                                                           int32_t order);
 
-void frbgen_grain_wasm_wire__crate__api__parse_wat_format(int64_t port_,
-                                                        struct wire_cst_list_prim_u_8_strict *wat);
+void frbgen_grain_engine_wire__crate__api__compile_wasm(int64_t port_,
+                                                        struct wire_cst_list_prim_u_8_loose *module_wasm,
+                                                        struct wire_cst_module_config *config);
 
-WireSyncRust2DartDco frbgen_grain_wasm_wire__crate__api__wasm_features_for_config(struct wire_cst_module_config *config);
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__compile_wasm_sync(struct wire_cst_list_prim_u_8_loose *module_wasm,
+                                                                             struct wire_cst_module_config *config);
 
-WireSyncRust2DartDco frbgen_grain_wasm_wire__crate__api__grain_wasm_instance_id_exports(struct wire_cst_grain_wasm_instance_id *that);
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__compiled_module_create_shared_memory(struct wire_cst_compiled_module *that,
+                                                                                                struct wire_cst_memory_ty *memory_type);
 
-WireSyncRust2DartDco frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_add_fuel(struct wire_cst_grain_wasm_module_id *that,
-                                                                                   int64_t delta);
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__compiled_module_get_module_exports(struct wire_cst_compiled_module *that);
 
-void frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_call_function_handle(int64_t port_,
-                                                                               struct wire_cst_grain_wasm_module_id *that,
-                                                                               uintptr_t func,
-                                                                               struct wire_cst_list_wasm_val *args);
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__compiled_module_get_module_imports(struct wire_cst_compiled_module *that);
 
-void frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_call_function_handle_parallel(int64_t port_,
-                                                                                        struct wire_cst_grain_wasm_module_id *that,
-                                                                                        struct wire_cst_list_prim_u_8_strict *func_name,
-                                                                                        struct wire_cst_list_wasm_val *args,
-                                                                                        uint32_t num_tasks,
-                                                                                        struct wire_cst_list_prim_u_8_strict *function_stream);
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__grain_wasm_instance_id_exports(struct wire_cst_grain_wasm_instance_id *that);
 
-WireSyncRust2DartDco frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_call_function_handle_sync(struct wire_cst_grain_wasm_module_id *that,
-                                                                                                    uintptr_t func,
-                                                                                                    struct wire_cst_list_wasm_val *args);
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__grain_wasm_instance_id_set_epoch_deadline_ticks(struct wire_cst_grain_wasm_instance_id *that,
+                                                                                                           int64_t ticks);
 
-WireSyncRust2DartDco frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_consume_fuel(struct wire_cst_grain_wasm_module_id *that,
-                                                                                       int64_t delta);
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_add_fuel(struct wire_cst_grain_wasm_module_id *that,
+                                                                                         int64_t delta);
 
-WireSyncRust2DartDco frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_create_function(struct wire_cst_grain_wasm_module_id *that,
-                                                                                          int64_t function_pointer,
-                                                                                          uint32_t function_id,
-                                                                                          struct wire_cst_list_value_ty *param_types,
-                                                                                          struct wire_cst_list_value_ty *result_types);
+void frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_call_function_handle(int64_t port_,
+                                                                                     struct wire_cst_grain_wasm_module_id *that,
+                                                                                     uintptr_t func,
+                                                                                     struct wire_cst_list_wasm_val *args);
 
-WireSyncRust2DartDco frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_create_global(struct wire_cst_grain_wasm_module_id *that,
-                                                                                        struct wire_cst_wasm_val *value,
-                                                                                        bool mutable_);
+void frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_call_function_handle_parallel(int64_t port_,
+                                                                                              struct wire_cst_grain_wasm_module_id *that,
+                                                                                              struct wire_cst_list_prim_u_8_strict *func_name,
+                                                                                              struct wire_cst_list_wasm_val *args,
+                                                                                              uint32_t num_tasks,
+                                                                                              struct wire_cst_list_prim_u_8_strict *function_stream);
 
-WireSyncRust2DartDco frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_create_memory(struct wire_cst_grain_wasm_module_id *that,
-                                                                                        struct wire_cst_memory_ty *memory_type);
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_call_function_handle_sync(struct wire_cst_grain_wasm_module_id *that,
+                                                                                                          uintptr_t func,
+                                                                                                          struct wire_cst_list_wasm_val *args);
 
-WireSyncRust2DartDco frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_create_table(struct wire_cst_grain_wasm_module_id *that,
-                                                                                       struct wire_cst_wasm_val *value,
-                                                                                       struct wire_cst_table_args *table_type);
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_consume_fuel(struct wire_cst_grain_wasm_module_id *that,
+                                                                                             int64_t delta);
 
-void frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_dispose(int64_t port_,
-                                                                  struct wire_cst_grain_wasm_module_id *that);
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_create_function(struct wire_cst_grain_wasm_module_id *that,
+                                                                                                int64_t function_pointer,
+                                                                                                uint32_t function_id,
+                                                                                                struct wire_cst_list_value_ty *param_types,
+                                                                                                struct wire_cst_list_value_ty *result_types);
 
-WireSyncRust2DartDco frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_fill_table(struct wire_cst_grain_wasm_module_id *that,
-                                                                                     uintptr_t table,
-                                                                                     uint32_t index,
-                                                                                     struct wire_cst_wasm_val *value,
-                                                                                     uint32_t len);
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_create_global(struct wire_cst_grain_wasm_module_id *that,
+                                                                                              struct wire_cst_wasm_val *value,
+                                                                                              bool mutable_);
 
-WireSyncRust2DartDco frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_fuel_consumed(struct wire_cst_grain_wasm_module_id *that);
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_create_memory(struct wire_cst_grain_wasm_module_id *that,
+                                                                                              struct wire_cst_memory_ty *memory_type);
 
-WireSyncRust2DartDco frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_get_function_type(struct wire_cst_grain_wasm_module_id *that,
-                                                                                            uintptr_t func);
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_create_table(struct wire_cst_grain_wasm_module_id *that,
+                                                                                             struct wire_cst_wasm_val *value,
+                                                                                             struct wire_cst_table_args *table_type);
 
-WireSyncRust2DartDco frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_get_global_type(struct wire_cst_grain_wasm_module_id *that,
-                                                                                          uintptr_t global);
+void frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_dispose(int64_t port_,
+                                                                        struct wire_cst_grain_wasm_module_id *that);
 
-WireSyncRust2DartDco frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_get_global_value(struct wire_cst_grain_wasm_module_id *that,
-                                                                                           uintptr_t global);
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_fill_table(struct wire_cst_grain_wasm_module_id *that,
+                                                                                           uintptr_t table,
+                                                                                           uint32_t index,
+                                                                                           struct wire_cst_wasm_val *value,
+                                                                                           uint32_t len);
 
-WireSyncRust2DartDco frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_get_memory_data(struct wire_cst_grain_wasm_module_id *that,
-                                                                                          uintptr_t memory);
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_fuel_consumed(struct wire_cst_grain_wasm_module_id *that);
 
-WireSyncRust2DartDco frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_get_memory_data_pointer(struct wire_cst_grain_wasm_module_id *that,
-                                                                                                  uintptr_t memory);
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_get_function_type(struct wire_cst_grain_wasm_module_id *that,
+                                                                                                  uintptr_t func);
 
-WireSyncRust2DartDco frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_get_memory_data_pointer_and_length(struct wire_cst_grain_wasm_module_id *that,
-                                                                                                             uintptr_t memory);
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_get_global_type(struct wire_cst_grain_wasm_module_id *that,
+                                                                                                uintptr_t global);
 
-WireSyncRust2DartDco frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_get_memory_pages(struct wire_cst_grain_wasm_module_id *that,
-                                                                                           uintptr_t memory);
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_get_global_value(struct wire_cst_grain_wasm_module_id *that,
+                                                                                                 uintptr_t global);
 
-WireSyncRust2DartDco frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_get_memory_type(struct wire_cst_grain_wasm_module_id *that,
-                                                                                          uintptr_t memory);
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_get_memory_data(struct wire_cst_grain_wasm_module_id *that,
+                                                                                                uintptr_t memory);
 
-WireSyncRust2DartDco frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_get_table(struct wire_cst_grain_wasm_module_id *that,
-                                                                                    uintptr_t table,
-                                                                                    uint32_t index);
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_get_memory_data_pointer(struct wire_cst_grain_wasm_module_id *that,
+                                                                                                        uintptr_t memory);
 
-WireSyncRust2DartDco frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_get_table_size(struct wire_cst_grain_wasm_module_id *that,
-                                                                                         uintptr_t table);
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_get_memory_data_pointer_and_length(struct wire_cst_grain_wasm_module_id *that,
+                                                                                                                   uintptr_t memory);
 
-WireSyncRust2DartDco frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_get_table_type(struct wire_cst_grain_wasm_module_id *that,
-                                                                                         uintptr_t table);
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_get_memory_pages(struct wire_cst_grain_wasm_module_id *that,
+                                                                                                 uintptr_t memory);
 
-WireSyncRust2DartDco frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_grow_memory(struct wire_cst_grain_wasm_module_id *that,
-                                                                                      uintptr_t memory,
-                                                                                      uint32_t pages);
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_get_memory_type(struct wire_cst_grain_wasm_module_id *that,
+                                                                                                uintptr_t memory);
 
-WireSyncRust2DartDco frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_grow_table(struct wire_cst_grain_wasm_module_id *that,
-                                                                                     uintptr_t table,
-                                                                                     uint32_t delta,
-                                                                                     struct wire_cst_wasm_val *value);
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_get_table(struct wire_cst_grain_wasm_module_id *that,
+                                                                                          uintptr_t table,
+                                                                                          uint32_t index);
 
-void frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_instantiate(int64_t port_,
-                                                                      struct wire_cst_grain_wasm_module_id *that);
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_get_table_size(struct wire_cst_grain_wasm_module_id *that,
+                                                                                               uintptr_t table);
 
-WireSyncRust2DartDco frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_instantiate_sync(struct wire_cst_grain_wasm_module_id *that);
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_get_table_type(struct wire_cst_grain_wasm_module_id *that,
+                                                                                               uintptr_t table);
 
-WireSyncRust2DartDco frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_link_imports(struct wire_cst_grain_wasm_module_id *that,
-                                                                                       struct wire_cst_list_module_import *imports);
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_grow_memory(struct wire_cst_grain_wasm_module_id *that,
+                                                                                            uintptr_t memory,
+                                                                                            uint32_t pages);
 
-WireSyncRust2DartDco frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_read_memory(struct wire_cst_grain_wasm_module_id *that,
-                                                                                      uintptr_t memory,
-                                                                                      uintptr_t offset,
-                                                                                      uintptr_t bytes);
-
-WireSyncRust2DartDco frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_set_global_value(struct wire_cst_grain_wasm_module_id *that,
-                                                                                           uintptr_t global,
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_grow_table(struct wire_cst_grain_wasm_module_id *that,
+                                                                                           uintptr_t table,
+                                                                                           uint32_t delta,
                                                                                            struct wire_cst_wasm_val *value);
 
-WireSyncRust2DartDco frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_set_table(struct wire_cst_grain_wasm_module_id *that,
-                                                                                    uintptr_t table,
-                                                                                    uint32_t index,
-                                                                                    struct wire_cst_wasm_val *value);
+void frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_instantiate(int64_t port_,
+                                                                            struct wire_cst_grain_wasm_module_id *that);
 
-void frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_stdio_stream(int64_t port_,
-                                                                       struct wire_cst_grain_wasm_module_id *that,
-                                                                       struct wire_cst_list_prim_u_8_strict *sink,
-                                                                       int32_t kind);
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_instantiate_sync(struct wire_cst_grain_wasm_module_id *that);
 
-WireSyncRust2DartDco frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_worker_execution(struct wire_cst_grain_wasm_module_id *that,
-                                                                                           uint32_t worker_index,
-                                                                                           struct wire_cst_list_wasm_val *results);
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_link_imports(struct wire_cst_grain_wasm_module_id *that,
+                                                                                             struct wire_cst_list_module_import *imports);
 
-WireSyncRust2DartDco frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_write_memory(struct wire_cst_grain_wasm_module_id *that,
-                                                                                       uintptr_t memory,
-                                                                                       uintptr_t offset,
-                                                                                       struct wire_cst_list_prim_u_8_loose *buffer);
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_read_memory(struct wire_cst_grain_wasm_module_id *that,
+                                                                                            uintptr_t memory,
+                                                                                            uintptr_t offset,
+                                                                                            uintptr_t bytes);
 
-WireSyncRust2DartDco frbgen_grain_wasm_wire__crate__api__grain_wasm_shared_memory_atomic_notify(struct wire_cst_grain_wasm_shared_memory *that,
-                                                                                            int64_t addr,
-                                                                                            uint32_t count);
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_set_epoch_deadline_ticks(struct wire_cst_grain_wasm_module_id *that,
+                                                                                                         int64_t ticks);
 
-WireSyncRust2DartDco frbgen_grain_wasm_wire__crate__api__grain_wasm_shared_memory_atomic_wait32(struct wire_cst_grain_wasm_shared_memory *that,
-                                                                                            int64_t addr,
-                                                                                            uint32_t expected);
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_set_global_value(struct wire_cst_grain_wasm_module_id *that,
+                                                                                                 uintptr_t global,
+                                                                                                 struct wire_cst_wasm_val *value);
 
-WireSyncRust2DartDco frbgen_grain_wasm_wire__crate__api__grain_wasm_shared_memory_atomic_wait64(struct wire_cst_grain_wasm_shared_memory *that,
-                                                                                            int64_t addr,
-                                                                                            int64_t expected);
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_set_table(struct wire_cst_grain_wasm_module_id *that,
+                                                                                          uintptr_t table,
+                                                                                          uint32_t index,
+                                                                                          struct wire_cst_wasm_val *value);
 
-void frbgen_grain_wasm_wire__crate__api__grain_wasm_shared_memory_atomics(int64_t port_,
-                                                                      struct wire_cst_grain_wasm_shared_memory *that);
+void frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_stdio_stream(int64_t port_,
+                                                                             struct wire_cst_grain_wasm_module_id *that,
+                                                                             struct wire_cst_list_prim_u_8_strict *sink,
+                                                                             int32_t kind);
 
-WireSyncRust2DartDco frbgen_grain_wasm_wire__crate__api__grain_wasm_shared_memory_data_pointer(struct wire_cst_grain_wasm_shared_memory *that);
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_worker_execution(struct wire_cst_grain_wasm_module_id *that,
+                                                                                                 uint32_t worker_index,
+                                                                                                 struct wire_cst_list_wasm_val *results);
 
-WireSyncRust2DartDco frbgen_grain_wasm_wire__crate__api__grain_wasm_shared_memory_data_size(struct wire_cst_grain_wasm_shared_memory *that);
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_write_memory(struct wire_cst_grain_wasm_module_id *that,
+                                                                                             uintptr_t memory,
+                                                                                             uintptr_t offset,
+                                                                                             struct wire_cst_list_prim_u_8_loose *buffer);
 
-WireSyncRust2DartDco frbgen_grain_wasm_wire__crate__api__grain_wasm_shared_memory_grow(struct wire_cst_grain_wasm_shared_memory *that,
-                                                                                   int64_t delta);
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__grain_wasm_shared_memory_atomic_notify(struct wire_cst_grain_wasm_shared_memory *that,
+                                                                                                  int64_t addr,
+                                                                                                  uint32_t count);
 
-WireSyncRust2DartDco frbgen_grain_wasm_wire__crate__api__grain_wasm_shared_memory_size(struct wire_cst_grain_wasm_shared_memory *that);
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__grain_wasm_shared_memory_atomic_wait32(struct wire_cst_grain_wasm_shared_memory *that,
+                                                                                                  int64_t addr,
+                                                                                                  uint32_t expected);
 
-WireSyncRust2DartDco frbgen_grain_wasm_wire__crate__api__grain_wasm_shared_memory_ty(struct wire_cst_grain_wasm_shared_memory *that);
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__grain_wasm_shared_memory_atomic_wait64(struct wire_cst_grain_wasm_shared_memory *that,
+                                                                                                  int64_t addr,
+                                                                                                  int64_t expected);
 
-WireSyncRust2DartDco frbgen_grain_wasm_wire__crate__api__grain_wasmtime_features(void);
+void frbgen_grain_engine_wire__crate__api__grain_wasm_shared_memory_atomics(int64_t port_,
+                                                                            struct wire_cst_grain_wasm_shared_memory *that);
 
-void frbgen_grain_wasm_rust_arc_increment_strong_count_RustOpaque_ArcRwLockSharedMemory(const void *ptr);
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__grain_wasm_shared_memory_data_pointer(struct wire_cst_grain_wasm_shared_memory *that);
 
-void frbgen_grain_wasm_rust_arc_decrement_strong_count_RustOpaque_ArcRwLockSharedMemory(const void *ptr);
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__grain_wasm_shared_memory_data_size(struct wire_cst_grain_wasm_shared_memory *that);
 
-void frbgen_grain_wasm_rust_arc_increment_strong_count_RustOpaque_ArcstdsyncMutexModule(const void *ptr);
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__grain_wasm_shared_memory_grow(struct wire_cst_grain_wasm_shared_memory *that,
+                                                                                         int64_t delta);
 
-void frbgen_grain_wasm_rust_arc_decrement_strong_count_RustOpaque_ArcstdsyncMutexModule(const void *ptr);
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__grain_wasm_shared_memory_size(struct wire_cst_grain_wasm_shared_memory *that);
 
-void frbgen_grain_wasm_rust_arc_increment_strong_count_RustOpaque_CallStack(const void *ptr);
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__grain_wasm_shared_memory_ty(struct wire_cst_grain_wasm_shared_memory *that);
 
-void frbgen_grain_wasm_rust_arc_decrement_strong_count_RustOpaque_CallStack(const void *ptr);
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__grain_wasmtime_features(void);
 
-void frbgen_grain_wasm_rust_arc_increment_strong_count_RustOpaque_Global(const void *ptr);
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__module_builder(struct wire_cst_compiled_module *module,
+                                                                          uint32_t *num_threads,
+                                                                          struct wire_cst_wasi_config_native *wasi_config,
+                                                                          int64_t *epoch_tick_millis,
+                                                                          int64_t *max_memory_bytes);
 
-void frbgen_grain_wasm_rust_arc_decrement_strong_count_RustOpaque_Global(const void *ptr);
+void frbgen_grain_engine_wire__crate__api__parse_wat_format(int64_t port_,
+                                                            struct wire_cst_list_prim_u_8_strict *wat);
 
-void frbgen_grain_wasm_rust_arc_increment_strong_count_RustOpaque_Memory(const void *ptr);
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__wasm_features_for_config(struct wire_cst_module_config *config);
 
-void frbgen_grain_wasm_rust_arc_decrement_strong_count_RustOpaque_Memory(const void *ptr);
+void frbgen_grain_engine_rust_arc_increment_strong_count_RustOpaque_ArcRwLockSharedMemory(const void *ptr);
 
-void frbgen_grain_wasm_rust_arc_increment_strong_count_RustOpaque_Table(const void *ptr);
+void frbgen_grain_engine_rust_arc_decrement_strong_count_RustOpaque_ArcRwLockSharedMemory(const void *ptr);
 
-void frbgen_grain_wasm_rust_arc_decrement_strong_count_RustOpaque_Table(const void *ptr);
+void frbgen_grain_engine_rust_arc_increment_strong_count_RustOpaque_ArcstdsyncMutexModule(const void *ptr);
 
-void frbgen_grain_wasm_rust_arc_increment_strong_count_RustOpaque_WFunc(const void *ptr);
+void frbgen_grain_engine_rust_arc_decrement_strong_count_RustOpaque_ArcstdsyncMutexModule(const void *ptr);
 
-void frbgen_grain_wasm_rust_arc_decrement_strong_count_RustOpaque_WFunc(const void *ptr);
+void frbgen_grain_engine_rust_arc_increment_strong_count_RustOpaque_CallStack(const void *ptr);
 
-uintptr_t *frbgen_grain_wasm_cst_new_box_autoadd_RustOpaque_WFunc(uintptr_t value);
+void frbgen_grain_engine_rust_arc_decrement_strong_count_RustOpaque_CallStack(const void *ptr);
 
-struct wire_cst_atomics *frbgen_grain_wasm_cst_new_box_autoadd_atomics(void);
+void frbgen_grain_engine_rust_arc_increment_strong_count_RustOpaque_Global(const void *ptr);
 
-bool *frbgen_grain_wasm_cst_new_box_autoadd_bool(bool value);
+void frbgen_grain_engine_rust_arc_decrement_strong_count_RustOpaque_Global(const void *ptr);
 
-struct wire_cst_compiled_module *frbgen_grain_wasm_cst_new_box_autoadd_compiled_module(void);
+void frbgen_grain_engine_rust_arc_increment_strong_count_RustOpaque_Memory(const void *ptr);
 
-struct wire_cst_func_ty *frbgen_grain_wasm_cst_new_box_autoadd_func_ty(void);
+void frbgen_grain_engine_rust_arc_decrement_strong_count_RustOpaque_Memory(const void *ptr);
 
-struct wire_cst_function_call *frbgen_grain_wasm_cst_new_box_autoadd_function_call(void);
+void frbgen_grain_engine_rust_arc_increment_strong_count_RustOpaque_Table(const void *ptr);
 
-struct wire_cst_global_ty *frbgen_grain_wasm_cst_new_box_autoadd_global_ty(void);
+void frbgen_grain_engine_rust_arc_decrement_strong_count_RustOpaque_Table(const void *ptr);
 
-int64_t *frbgen_grain_wasm_cst_new_box_autoadd_i_64(int64_t value);
+void frbgen_grain_engine_rust_arc_increment_strong_count_RustOpaque_WFunc(const void *ptr);
 
-struct wire_cst_memory_ty *frbgen_grain_wasm_cst_new_box_autoadd_memory_ty(void);
+void frbgen_grain_engine_rust_arc_decrement_strong_count_RustOpaque_WFunc(const void *ptr);
 
-struct wire_cst_module_config *frbgen_grain_wasm_cst_new_box_autoadd_module_config(void);
+uintptr_t *frbgen_grain_engine_cst_new_box_autoadd_RustOpaque_WFunc(uintptr_t value);
 
-struct wire_cst_module_config_wasmi *frbgen_grain_wasm_cst_new_box_autoadd_module_config_wasmi(void);
+struct wire_cst_atomics *frbgen_grain_engine_cst_new_box_autoadd_atomics(void);
 
-struct wire_cst_module_config_wasmtime *frbgen_grain_wasm_cst_new_box_autoadd_module_config_wasmtime(void);
+bool *frbgen_grain_engine_cst_new_box_autoadd_bool(bool value);
 
-struct wire_cst_table_args *frbgen_grain_wasm_cst_new_box_autoadd_table_args(void);
+struct wire_cst_compiled_module *frbgen_grain_engine_cst_new_box_autoadd_compiled_module(void);
 
-struct wire_cst_table_ty *frbgen_grain_wasm_cst_new_box_autoadd_table_ty(void);
+struct wire_cst_func_ty *frbgen_grain_engine_cst_new_box_autoadd_func_ty(void);
 
-uint32_t *frbgen_grain_wasm_cst_new_box_autoadd_u_32(uint32_t value);
+struct wire_cst_function_call *frbgen_grain_engine_cst_new_box_autoadd_function_call(void);
 
-uint64_t *frbgen_grain_wasm_cst_new_box_autoadd_u_64(uint64_t value);
+struct wire_cst_global_ty *frbgen_grain_engine_cst_new_box_autoadd_global_ty(void);
 
-struct wire_cst_wasi_config_native *frbgen_grain_wasm_cst_new_box_autoadd_wasi_config_native(void);
+struct wire_cst_grain_wasm_instance_id *frbgen_grain_engine_cst_new_box_autoadd_grain_wasm_instance_id(void);
 
-struct wire_cst_wasi_stack_limits *frbgen_grain_wasm_cst_new_box_autoadd_wasi_stack_limits(void);
+struct wire_cst_grain_wasm_module_id *frbgen_grain_engine_cst_new_box_autoadd_grain_wasm_module_id(void);
 
-struct wire_cst_grain_wasm_instance_id *frbgen_grain_wasm_cst_new_box_autoadd_grain_wasm_instance_id(void);
+struct wire_cst_grain_wasm_shared_memory *frbgen_grain_engine_cst_new_box_autoadd_grain_wasm_shared_memory(void);
 
-struct wire_cst_grain_wasm_module_id *frbgen_grain_wasm_cst_new_box_autoadd_grain_wasm_module_id(void);
+int64_t *frbgen_grain_engine_cst_new_box_autoadd_i_64(int64_t value);
 
-struct wire_cst_grain_wasm_shared_memory *frbgen_grain_wasm_cst_new_box_autoadd_grain_wasm_shared_memory(void);
+struct wire_cst_memory_ty *frbgen_grain_engine_cst_new_box_autoadd_memory_ty(void);
 
-struct wire_cst_wasm_val *frbgen_grain_wasm_cst_new_box_autoadd_wasm_val(void);
+struct wire_cst_module_config *frbgen_grain_engine_cst_new_box_autoadd_module_config(void);
 
-struct wire_cst_wasm_wasi_features *frbgen_grain_wasm_cst_new_box_autoadd_wasm_wasi_features(void);
+struct wire_cst_module_config_wasmi *frbgen_grain_engine_cst_new_box_autoadd_module_config_wasmi(void);
 
-struct wire_cst_list_String *frbgen_grain_wasm_cst_new_list_String(int32_t len);
+struct wire_cst_module_config_wasmtime *frbgen_grain_engine_cst_new_box_autoadd_module_config_wasmtime(void);
 
-struct wire_cst_list_env_variable *frbgen_grain_wasm_cst_new_list_env_variable(int32_t len);
+struct wire_cst_table_args *frbgen_grain_engine_cst_new_box_autoadd_table_args(void);
 
-struct wire_cst_list_module_export_desc *frbgen_grain_wasm_cst_new_list_module_export_desc(int32_t len);
+struct wire_cst_table_ty *frbgen_grain_engine_cst_new_box_autoadd_table_ty(void);
 
-struct wire_cst_list_module_export_value *frbgen_grain_wasm_cst_new_list_module_export_value(int32_t len);
+uint32_t *frbgen_grain_engine_cst_new_box_autoadd_u_32(uint32_t value);
 
-struct wire_cst_list_module_import *frbgen_grain_wasm_cst_new_list_module_import(int32_t len);
+uint64_t *frbgen_grain_engine_cst_new_box_autoadd_u_64(uint64_t value);
 
-struct wire_cst_list_module_import_desc *frbgen_grain_wasm_cst_new_list_module_import_desc(int32_t len);
+struct wire_cst_wasi_config_native *frbgen_grain_engine_cst_new_box_autoadd_wasi_config_native(void);
 
-struct wire_cst_list_preopened_dir *frbgen_grain_wasm_cst_new_list_preopened_dir(int32_t len);
+struct wire_cst_wasi_stack_limits *frbgen_grain_engine_cst_new_box_autoadd_wasi_stack_limits(void);
 
-struct wire_cst_list_prim_u_8_loose *frbgen_grain_wasm_cst_new_list_prim_u_8_loose(int32_t len);
+struct wire_cst_wasm_val *frbgen_grain_engine_cst_new_box_autoadd_wasm_val(void);
 
-struct wire_cst_list_prim_u_8_strict *frbgen_grain_wasm_cst_new_list_prim_u_8_strict(int32_t len);
+struct wire_cst_wasm_wasi_features *frbgen_grain_engine_cst_new_box_autoadd_wasm_wasi_features(void);
 
-struct wire_cst_list_value_ty *frbgen_grain_wasm_cst_new_list_value_ty(int32_t len);
+struct wire_cst_list_String *frbgen_grain_engine_cst_new_list_String(int32_t len);
 
-struct wire_cst_list_wasm_val *frbgen_grain_wasm_cst_new_list_wasm_val(int32_t len);
+struct wire_cst_list_env_variable *frbgen_grain_engine_cst_new_list_env_variable(int32_t len);
+
+struct wire_cst_list_module_export_desc *frbgen_grain_engine_cst_new_list_module_export_desc(int32_t len);
+
+struct wire_cst_list_module_export_value *frbgen_grain_engine_cst_new_list_module_export_value(int32_t len);
+
+struct wire_cst_list_module_import *frbgen_grain_engine_cst_new_list_module_import(int32_t len);
+
+struct wire_cst_list_module_import_desc *frbgen_grain_engine_cst_new_list_module_import_desc(int32_t len);
+
+struct wire_cst_list_preopened_dir *frbgen_grain_engine_cst_new_list_preopened_dir(int32_t len);
+
+struct wire_cst_list_prim_u_8_loose *frbgen_grain_engine_cst_new_list_prim_u_8_loose(int32_t len);
+
+struct wire_cst_list_prim_u_8_strict *frbgen_grain_engine_cst_new_list_prim_u_8_strict(int32_t len);
+
+struct wire_cst_list_value_ty *frbgen_grain_engine_cst_new_list_value_ty(int32_t len);
+
+struct wire_cst_list_wasm_val *frbgen_grain_engine_cst_new_list_wasm_val(int32_t len);
 static int64_t dummy_method_to_enforce_bundling(void) {
     int64_t dummy_var = 0;
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_cst_new_box_autoadd_RustOpaque_WFunc);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_cst_new_box_autoadd_atomics);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_cst_new_box_autoadd_bool);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_cst_new_box_autoadd_compiled_module);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_cst_new_box_autoadd_func_ty);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_cst_new_box_autoadd_function_call);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_cst_new_box_autoadd_global_ty);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_cst_new_box_autoadd_i_64);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_cst_new_box_autoadd_memory_ty);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_cst_new_box_autoadd_module_config);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_cst_new_box_autoadd_module_config_wasmi);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_cst_new_box_autoadd_module_config_wasmtime);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_cst_new_box_autoadd_table_args);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_cst_new_box_autoadd_table_ty);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_cst_new_box_autoadd_u_32);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_cst_new_box_autoadd_u_64);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_cst_new_box_autoadd_wasi_config_native);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_cst_new_box_autoadd_wasi_stack_limits);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_cst_new_box_autoadd_grain_wasm_instance_id);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_cst_new_box_autoadd_grain_wasm_module_id);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_cst_new_box_autoadd_grain_wasm_shared_memory);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_cst_new_box_autoadd_wasm_val);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_cst_new_box_autoadd_wasm_wasi_features);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_cst_new_list_String);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_cst_new_list_env_variable);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_cst_new_list_module_export_desc);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_cst_new_list_module_export_value);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_cst_new_list_module_import);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_cst_new_list_module_import_desc);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_cst_new_list_preopened_dir);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_cst_new_list_prim_u_8_loose);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_cst_new_list_prim_u_8_strict);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_cst_new_list_value_ty);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_cst_new_list_wasm_val);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_rust_arc_decrement_strong_count_RustOpaque_ArcRwLockSharedMemory);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_rust_arc_decrement_strong_count_RustOpaque_ArcstdsyncMutexModule);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_rust_arc_decrement_strong_count_RustOpaque_CallStack);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_rust_arc_decrement_strong_count_RustOpaque_Global);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_rust_arc_decrement_strong_count_RustOpaque_Memory);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_rust_arc_decrement_strong_count_RustOpaque_Table);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_rust_arc_decrement_strong_count_RustOpaque_WFunc);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_rust_arc_increment_strong_count_RustOpaque_ArcRwLockSharedMemory);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_rust_arc_increment_strong_count_RustOpaque_ArcstdsyncMutexModule);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_rust_arc_increment_strong_count_RustOpaque_CallStack);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_rust_arc_increment_strong_count_RustOpaque_Global);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_rust_arc_increment_strong_count_RustOpaque_Memory);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_rust_arc_increment_strong_count_RustOpaque_Table);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_rust_arc_increment_strong_count_RustOpaque_WFunc);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__compile_wasm);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__compile_wasm_sync);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__compiled_module_create_shared_memory);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__compiled_module_get_module_exports);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__compiled_module_get_module_imports);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__module_builder);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__parse_wat_format);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__wasm_features_for_config);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__grain_wasm_instance_id_exports);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_add_fuel);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_call_function_handle);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_call_function_handle_parallel);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_call_function_handle_sync);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_consume_fuel);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_create_function);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_create_global);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_create_memory);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_create_table);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_dispose);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_fill_table);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_fuel_consumed);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_get_function_type);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_get_global_type);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_get_global_value);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_get_memory_data);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_get_memory_data_pointer);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_get_memory_data_pointer_and_length);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_get_memory_pages);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_get_memory_type);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_get_table);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_get_table_size);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_get_table_type);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_grow_memory);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_grow_table);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_instantiate);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_instantiate_sync);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_link_imports);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_read_memory);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_set_global_value);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_set_table);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_stdio_stream);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_worker_execution);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__grain_wasm_module_id_write_memory);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__grain_wasm_shared_memory_atomic_notify);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__grain_wasm_shared_memory_atomic_wait32);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__grain_wasm_shared_memory_atomic_wait64);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__grain_wasm_shared_memory_atomics);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__grain_wasm_shared_memory_data_pointer);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__grain_wasm_shared_memory_data_size);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__grain_wasm_shared_memory_grow);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__grain_wasm_shared_memory_size);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__grain_wasm_shared_memory_ty);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__api__grain_wasmtime_features);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__atomics__atomics_add);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__atomics__atomics_and);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__atomics__atomics_compare_exchange);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__atomics__atomics_load);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__atomics__atomics_or);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__atomics__atomics_store);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__atomics__atomics_sub);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__atomics__atomics_swap);
-    dummy_var ^= ((int64_t) (void*) frbgen_grain_wasm_wire__crate__atomics__atomics_xor);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_cst_new_box_autoadd_RustOpaque_WFunc);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_cst_new_box_autoadd_atomics);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_cst_new_box_autoadd_bool);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_cst_new_box_autoadd_compiled_module);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_cst_new_box_autoadd_func_ty);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_cst_new_box_autoadd_function_call);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_cst_new_box_autoadd_global_ty);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_cst_new_box_autoadd_grain_wasm_instance_id);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_cst_new_box_autoadd_grain_wasm_module_id);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_cst_new_box_autoadd_grain_wasm_shared_memory);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_cst_new_box_autoadd_i_64);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_cst_new_box_autoadd_memory_ty);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_cst_new_box_autoadd_module_config);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_cst_new_box_autoadd_module_config_wasmi);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_cst_new_box_autoadd_module_config_wasmtime);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_cst_new_box_autoadd_table_args);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_cst_new_box_autoadd_table_ty);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_cst_new_box_autoadd_u_32);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_cst_new_box_autoadd_u_64);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_cst_new_box_autoadd_wasi_config_native);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_cst_new_box_autoadd_wasi_stack_limits);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_cst_new_box_autoadd_wasm_val);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_cst_new_box_autoadd_wasm_wasi_features);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_cst_new_list_String);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_cst_new_list_env_variable);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_cst_new_list_module_export_desc);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_cst_new_list_module_export_value);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_cst_new_list_module_import);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_cst_new_list_module_import_desc);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_cst_new_list_preopened_dir);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_cst_new_list_prim_u_8_loose);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_cst_new_list_prim_u_8_strict);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_cst_new_list_value_ty);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_cst_new_list_wasm_val);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_rust_arc_decrement_strong_count_RustOpaque_ArcRwLockSharedMemory);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_rust_arc_decrement_strong_count_RustOpaque_ArcstdsyncMutexModule);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_rust_arc_decrement_strong_count_RustOpaque_CallStack);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_rust_arc_decrement_strong_count_RustOpaque_Global);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_rust_arc_decrement_strong_count_RustOpaque_Memory);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_rust_arc_decrement_strong_count_RustOpaque_Table);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_rust_arc_decrement_strong_count_RustOpaque_WFunc);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_rust_arc_increment_strong_count_RustOpaque_ArcRwLockSharedMemory);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_rust_arc_increment_strong_count_RustOpaque_ArcstdsyncMutexModule);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_rust_arc_increment_strong_count_RustOpaque_CallStack);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_rust_arc_increment_strong_count_RustOpaque_Global);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_rust_arc_increment_strong_count_RustOpaque_Memory);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_rust_arc_increment_strong_count_RustOpaque_Table);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_rust_arc_increment_strong_count_RustOpaque_WFunc);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__compile_wasm);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__compile_wasm_sync);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__compiled_module_create_shared_memory);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__compiled_module_get_module_exports);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__compiled_module_get_module_imports);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_instance_id_exports);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_instance_id_set_epoch_deadline_ticks);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_add_fuel);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_call_function_handle);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_call_function_handle_parallel);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_call_function_handle_sync);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_consume_fuel);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_create_function);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_create_global);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_create_memory);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_create_table);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_dispose);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_fill_table);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_fuel_consumed);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_get_function_type);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_get_global_type);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_get_global_value);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_get_memory_data);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_get_memory_data_pointer);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_get_memory_data_pointer_and_length);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_get_memory_pages);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_get_memory_type);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_get_table);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_get_table_size);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_get_table_type);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_grow_memory);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_grow_table);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_instantiate);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_instantiate_sync);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_link_imports);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_read_memory);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_set_epoch_deadline_ticks);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_set_global_value);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_set_table);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_stdio_stream);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_worker_execution);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_write_memory);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_shared_memory_atomic_notify);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_shared_memory_atomic_wait32);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_shared_memory_atomic_wait64);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_shared_memory_atomics);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_shared_memory_data_pointer);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_shared_memory_data_size);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_shared_memory_grow);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_shared_memory_size);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_shared_memory_ty);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasmtime_features);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__module_builder);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__parse_wat_format);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__wasm_features_for_config);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__atomics__atomics_add);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__atomics__atomics_and);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__atomics__atomics_compare_exchange);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__atomics__atomics_load);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__atomics__atomics_or);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__atomics__atomics_store);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__atomics__atomics_sub);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__atomics__atomics_swap);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__atomics__atomics_xor);
     dummy_var ^= ((int64_t) (void*) store_dart_post_cobject);
     return dummy_var;
 }

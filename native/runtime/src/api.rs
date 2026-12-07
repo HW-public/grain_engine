@@ -149,6 +149,77 @@ fn lock_instance(
     instance.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Background epoch ticker (v1 stage 1, decision B).
+///
+/// Wasmtime epoch interruption is coarse-grained: the host bumps a counter on a
+/// timer, guest code carries an epoch check per loop back-edge, and a store
+/// traps once its deadline has been passed. The ticker owns the wakeup thread
+/// and `increment_epoch`s while at least one instance holds it.
+struct EpochTicker {
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    handle: Option<std::thread::JoinHandle<()>>,
+}
+
+impl EpochTicker {
+    /// Starts a ticker that bumps `engine`'s epoch every `tick` duration.
+    fn start(engine: Engine, tick: std::time::Duration) -> Self {
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stop_flag = Arc::clone(&stop);
+        let handle = std::thread::Builder::new()
+            .name("grain-epoch-ticker".into())
+            .spawn(move || {
+                while !stop_flag.load(std::sync::atomic::Ordering::Relaxed) {
+                    std::thread::sleep(tick);
+                    engine.increment_epoch();
+                }
+            })
+            .expect("failed to spawn epoch ticker thread");
+        Self {
+            stop,
+            handle: Some(handle),
+        }
+    }
+}
+
+impl Drop for EpochTicker {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+/// Per-store linear-memory quota enforced through the backend `ResourceLimiter`
+/// (v1 stage 1, step 1.8). `memory.grow` past the quota is refused, so a guest
+/// cannot grow the heap unbounded; the guest sees a failed `memory.grow`.
+#[derive(Clone, Copy)]
+struct MemoryLimiter {
+    max_bytes: usize,
+}
+
+impl wasmtime::ResourceLimiter for MemoryLimiter {
+    fn memory_growing(
+        &mut self,
+        _current: usize,
+        desired: usize,
+        _maximum: Option<usize>,
+    ) -> anyhow::Result<bool> {
+        Ok(desired <= self.max_bytes)
+    }
+
+    fn table_growing(
+        &mut self,
+        _current: u32,
+        desired: u32,
+        _maximum: Option<u32>,
+    ) -> anyhow::Result<bool> {
+        // Tables are bounded by their own declared maximum; accept growth.
+        let _ = desired;
+        Ok(true)
+    }
+}
+
 fn default_val(ty: &ValueType) -> Value {
     match ty {
         ValueType::I32 => Value::I32(0),
@@ -160,7 +231,6 @@ fn default_val(ty: &ValueType) -> Value {
         ValueType::FuncRef => Value::FuncRef(None),
     }
 }
-
 struct WasmiModuleImpl {
     module: Arc<Mutex<Module>>,
     linker: Linker<StoreState>,
@@ -169,6 +239,12 @@ struct WasmiModuleImpl {
     threads: Option<Arc<Mutex<Vec<Option<WasmiModuleImpl>>>>>,
     pool: Option<Arc<rayon::ThreadPool>>,
     channels: Option<Arc<Mutex<FunctionChannels>>>,
+    /// Keeps the epoch ticker alive for as long as the instance lives.
+    /// `None` when epoch interruption is disabled for this module.
+    epoch_ticker: Option<EpochTicker>,
+    /// Epoch ticks a single guest call may consume (default: 30 s worth).
+    /// Only consulted when `epoch_ticker` is `Some`.
+    epoch_ticks_per_call: u64,
 }
 
 struct StoreState {
@@ -176,6 +252,10 @@ struct StoreState {
     stdout: Option<StreamSink<Vec<u8>>>,
     stderr: Option<StreamSink<Vec<u8>>>,
     functions: HashMap<usize, HostFunction>,
+    /// Backend resource limiter consulted on every `memory.grow`.
+    limiter: MemoryLimiter,
+    /// Epoch ticks granted to the next guest call (`None` = epoch off).
+    epoch_ticks: Option<u64>,
     // TODO: add to stdin?
 }
 
@@ -249,29 +329,49 @@ pub fn module_builder(
     module: CompiledModule,
     num_threads: Option<u32>,
     wasi_config: Option<WasiConfigNative>,
+    epoch_tick_millis: Option<i64>,
+    max_memory_bytes: Option<i64>,
 ) -> Result<GrainWasmModuleId> {
     let guard = module.0.lock().unwrap();
-    let engine = guard.engine();
+    let engine = guard.engine().clone();
+
+    let epoch_ticker = epoch_tick_millis
+        .filter(|ms| *ms > 0)
+        .map(|ms| EpochTicker::start(engine.clone(), std::time::Duration::from_millis(ms as u64)));
+    // One guest call may run at most 30 s worth of ticks (default policy; the
+    // host can set a tighter per-call deadline through `set_epoch_deadline_ticks`).
+    let epoch_ticks_per_call: Option<u64> = epoch_tick_millis
+        .filter(|ms| *ms > 0)
+        .map(|ms| (30_000 / ms).max(1) as u64);
+    let limiter = MemoryLimiter {
+        max_bytes: max_memory_bytes.unwrap_or(DEFAULT_MAX_MEMORY_BYTES).max(0) as usize,
+    };
 
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed) + 1;
 
     let module_id = GrainWasmModuleId(id, RustOpaque::new(CallStack::default()));
 
-    let mut linker = <Linker<StoreState>>::new(engine);
+    let mut linker = <Linker<StoreState>>::new(&engine);
     let wasi_ctx = make_wasi_ctx(&module_id, &wasi_config)?;
     if wasi_ctx.is_some() {
         wasmtime_wasi::add_to_linker(&mut linker, |ctx| ctx.wasi_ctx.as_mut().unwrap())?;
     }
 
-    let store = Store::new(
-        engine,
+    let mut store = Store::new(
+        &engine,
         StoreState {
             wasi_ctx: wasi_ctx.clone(),
             stdout: None,
             stderr: None,
             functions: Default::default(),
+            limiter,
+            epoch_ticks: epoch_ticks_per_call,
         },
     );
+    store.limiter(|state| &mut state.limiter);
+    // With epoch interruption on, the default deadline of 0 traps immediately;
+    // park it far out until the host sets a real per-call deadline.
+    store.set_epoch_deadline(u64::MAX / 2);
     let wasm_module = Arc::clone(&module.0);
     let threads = if let Some(num_threads) = num_threads {
         if num_threads <= 1 {
@@ -281,28 +381,35 @@ pub fn module_builder(
         }
         let threads_vec = (0..num_threads)
             .map(|_index| {
-                let mut linker = <Linker<StoreState>>::new(engine);
+                let mut linker = <Linker<StoreState>>::new(&engine);
                 if wasi_ctx.is_some() {
                     wasmtime_wasi::add_to_linker(&mut linker, |ctx| {
                         ctx.wasi_ctx.as_mut().unwrap()
                     })?;
                 }
+                let mut store = Store::new(
+                    &engine,
+                    StoreState {
+                        wasi_ctx: wasi_ctx.clone(),
+                        stdout: None,
+                        stderr: None,
+                        functions: Default::default(),
+                        limiter,
+                        epoch_ticks: epoch_ticks_per_call,
+                    },
+                );
+                store.limiter(|state| &mut state.limiter);
+                store.set_epoch_deadline(u64::MAX / 2);
                 Ok(Some(WasmiModuleImpl {
                     module: wasm_module.clone(),
                     linker,
-                    store: Store::new(
-                        engine,
-                        StoreState {
-                            wasi_ctx: wasi_ctx.clone(),
-                            stdout: None,
-                            stderr: None,
-                            functions: Default::default(),
-                        },
-                    ),
+                    store,
                     instance: None,
                     threads: None,
                     pool: None,
                     channels: None,
+                    epoch_ticker: None,
+                    epoch_ticks_per_call: 0,
                 }))
             })
             .collect::<Result<Vec<Option<WasmiModuleImpl>>>>()?;
@@ -321,6 +428,8 @@ pub fn module_builder(
         threads,
         channels: num_threads
             .map(|num_threads| Arc::new(Mutex::new(FunctionChannels::new(num_threads as usize)))),
+        epoch_ticker,
+        epoch_ticks_per_call: epoch_ticks_per_call.unwrap_or(0),
     };
     REGISTRY
         .write()
@@ -390,6 +499,34 @@ impl FunctionChannels {
 }
 
 impl GrainWasmInstanceId {
+    /// Sets how many further epoch ticks this instance may run before a wasm
+    /// trap (v1 stage 1). The host calls this before every synchronous guest
+    /// call because, with epoch interruption enabled, the default deadline of
+    /// 0 traps immediately.
+    ///
+    /// Epoch interruption is off for instances created without a ticker; the
+    /// call is then a cheap no-op.
+    /// Sets how many further epoch ticks this instance may run before a wasm
+    /// trap (v1 stage 1). Stores the value on the store so every subsequent
+    /// guest call (`call_guest` refreshes the deadline from it) honours it.
+    ///
+    /// Epoch interruption is off for instances created without a ticker; the
+    /// call is then a cheap no-op.
+    #[frb(sync)]
+    pub fn set_epoch_deadline_ticks(&self, ticks: i64) -> Result<()> {
+        if is_reentrant(self.0) {
+            return Ok(());
+        }
+        let instance = registry_get(self.0);
+        let mut value = lock_instance(&instance);
+        if value.epoch_ticker.is_some() {
+            let ticks = ticks.max(0) as u64;
+            value.store.data_mut().epoch_ticks = Some(ticks);
+            value.store.set_epoch_deadline(ticks);
+        }
+        Ok(())
+    }
+
     #[frb(sync)]
     pub fn exports(&self) -> Vec<ModuleExportValue> {
         let instance = registry_get(self.0);
@@ -659,12 +796,48 @@ impl GrainWasmModuleId {
 
     fn call_guest(&self, func: Func, args: Vec<WasmVal>) -> Result<Vec<WasmVal>> {
         self.with_module_mut(|mut store| {
+            // Refresh the epoch deadline before every guest call: with epoch
+            // interruption enabled the deadline is relative to "now" and a
+            // stale one would either trap at once or never fire. Re-entrant
+            // calls inherit the outer deadline untouched (their store ctx is
+            // lent, and this branch is skipped for them by `is_reentrant`).
+            let ticks = store.data().epoch_ticks.unwrap_or(0);
+            if ticks > 0 {
+                store.set_epoch_deadline(ticks);
+            }
             let mut outputs: Vec<Value> =
                 func.ty(&store).results().map(|t| default_val(&t)).collect();
             let inputs: Vec<Value> = args.into_iter().map(|v| v.to_val()).collect();
             func.call(&mut store, inputs.as_slice(), &mut outputs)?;
             Ok(outputs.into_iter().map(WasmVal::from_val).collect())
         })
+    }
+
+    /// Sets how many further epoch ticks the current instance may run before a
+    /// wasm trap (v1 stage 1). `ticks <= 0` restores the instance default.
+    ///
+    /// Stored on the store: `call_guest` refreshes the deadline from it before
+    /// every guest call, so raw exported calls honour it too.
+    ///
+    /// Re-entrant calls (from a host callback) reuse the outer call's deadline
+    /// and must not touch the store here.
+    #[frb(sync)]
+    pub fn set_epoch_deadline_ticks(&self, ticks: i64) -> Result<()> {
+        if is_reentrant(self.0) {
+            return Ok(());
+        }
+        let instance = registry_get(self.0);
+        let mut module = lock_instance(&instance);
+        if module.epoch_ticker.is_some() {
+            let effective = if ticks > 0 {
+                ticks as u64
+            } else {
+                module.epoch_ticks_per_call
+            };
+            module.store.data_mut().epoch_ticks = (effective > 0).then_some(effective);
+            module.store.set_epoch_deadline(effective.max(1));
+        }
+        Ok(())
     }
 
     pub fn call_function_handle_parallel(

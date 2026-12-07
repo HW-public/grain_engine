@@ -157,11 +157,27 @@ pub struct ModuleConfig {
     pub reference_types: Option<bool>,
     /// Is `true` if executions shall consume fuel.
     pub consume_fuel: Option<bool>,
+    /// Enables epoch-based interruption (wasmtime only; wasmi has no epoch and
+    /// keeps fuel as its only interruption mechanism).
+    ///
+    /// Enabling this makes the engine instrument guest code with epoch checks,
+    /// so a host-side ticker can interrupt long-running calls by time instead
+    /// of by instruction count.
+    pub epoch_interruption: Option<bool>,
+    /// Per-instance linear-memory quota in bytes (default 16 MiB when absent).
+    ///
+    /// Enforced via the backend `ResourceLimiter`: a guest `memory.grow` past
+    /// the quota fails (trap on the guest side) instead of growing unbounded.
+    pub max_memory_bytes: Option<i64>,
     /// Configuration specific to the wasmi runtime
     pub wasmi: Option<ModuleConfigWasmi>,
     /// Configuration specific to the wasmtime runtime
     pub wasmtime: Option<ModuleConfigWasmtime>,
 }
+
+/// Default per-instance memory quota (16 MiB), kept in sync with the Dart
+/// protocol layer's `GrainPluginMetadata.defaultMaxMemoryBytes`.
+pub const DEFAULT_MAX_MEMORY_BYTES: i64 = 16 * 1024 * 1024;
 
 #[cfg(feature = "wasmtime")]
 impl From<ModuleConfig> for wasmtime::Config {
@@ -171,6 +187,7 @@ impl From<ModuleConfig> for wasmtime::Config {
         c.bulk_memory.map(|v| config.wasm_bulk_memory(v));
         c.reference_types.map(|v| config.wasm_reference_types(v));
         c.consume_fuel.map(|v| config.consume_fuel(v));
+        c.epoch_interruption.map(|v| config.epoch_interruption(v));
         if let Some(wtc) = c.wasmtime {
             // TODO: feature incremental-cache
             // wtc.enable_incremental_compilation.map(|v| config.enable_incremental_compilation(v));
