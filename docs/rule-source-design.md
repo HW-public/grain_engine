@@ -295,6 +295,10 @@ a || b              fallback：a 取不到非空值时试 b
 | `maccms:list` | 标准 MacCMS JSON 列表（`list[].vod_*` → 统一条目） |
 | `maccms:detail` | 标准 MacCMS JSON 详情 |
 
+> 已实现：`maccms:list` / `maccms:detail` / `maccms:vod_play_url` 的纯 Dart 解析器
+> 位于 `lib/src/stdlib/maccms.dart`（`Maccms.listFromBody` / `detailFromBody` /
+> `parsePlayUrl`），真实 360zy API 上 20/20 条目与原始 JSON 逐字段一致。
+
 L1 站点的规则可以短到：
 
 ```jsonc

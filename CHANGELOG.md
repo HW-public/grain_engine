@@ -12,6 +12,8 @@
 - HTTP 响应编码探测与解码：按 Content-Type、`<meta charset>`、严格 UTF-8、
   GBK 回退的顺序处理，支持 GBK/GB2312/GB18030、Big5 与 Latin-1
 - 每个插件实例独立的内存 cookie jar，自动处理 `Set-Cookie` / `Cookie`
+- 内置 MacCMS 标准解析器 `Maccms.listFromBody` / `detailFromBody` /
+  `parsePlayUrl`（`maccms:list` / `maccms:detail` / `maccms:vod_play_url`）
 - HTTP 手动跟随重定向（最多 5 跳），初始 URL 与每一跳均校验
   `allowedHosts`；校验失败返回 `code:"permission"`
 - ABI v0.2：新增可选 guest 导出 `detail(url)` / `watch(url)` 与宿主

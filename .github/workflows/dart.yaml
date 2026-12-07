@@ -33,7 +33,7 @@ jobs:
         working-directory: example/harness
 
       - name: Test doc worker
-        run: flutter test test/doc_worker_test.dart test/response_decoder_test.dart test/http_session_test.dart
+        run: flutter test test/
         working-directory: example/harness
 
       # M0 spikes 只有脚本、会打网络，CI 只做静态分析，不执行。
