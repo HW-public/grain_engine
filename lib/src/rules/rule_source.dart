@@ -1,13 +1,16 @@
 /// 声明式规则源（schema: 1）。
 ///
-/// 最小可用范围（Step 4a）：
+/// 当前支持（Step 4a + 4b）：
 /// - `maccms:list` / `maccms:detail` 解析器
-/// - `items` + `fields` 的 HTML 列表/详情提取（复用 DocWorker）
+/// - `items` + `fields` 的 HTML 列表/详情提取（复用 DocWorker），字段支持
+///   `||` 回退（数组形式，按序取第一个非空值）
 /// - `watch.direct` 直链返回
+/// - `watch` 提取管线：`url` + `extract`（regex/json 步骤，正则全在 Worker
+///   isolate 执行）+ `acceptIf` + `fallback` 多线路（`{n}` 展开）
 /// - `{page}` / `{keyword}` / `{id}` / `{url}` / `{base}` 模板
 ///
-/// 尚未实现：`fallback` 多线路、`a || b` 选择器回退、`acceptIf`、正则提取。
-/// 这些属于 Step 4b，超出本文件承诺的语法会在装载期报 [AbiError]。
+/// 尚未实现：`permissions.net` 通配符、规则热更新。超出本文件承诺的语法会在
+/// 装载期报 [AbiError]，不会静默忽略。
 library;
 
 import 'dart:async';
@@ -101,6 +104,7 @@ class RuleSource implements SourceProvider {
     if (watch != null && watch is! Map) {
       throw AbiError(id, 'watch rule must be an object');
     }
+    if (watch is Map) _validateWatch(id, watch);
 
     final hosts = <String>{baseUri.host};
     final permissions = rule['permissions'];
@@ -168,11 +172,43 @@ class RuleSource implements SourceProvider {
   }
 
   @override
-  Future<String> callWatch(String url, {Duration? timeout}) async {
-    final spec = _rule['watch'];
-    if (spec is! Map || spec['direct'] != true) {
-      throw AbiError(id, 'watch is only supported with {"direct": true}');
+  Future<String> callWatch(String url, {Duration? timeout}) {
+    final raw = _rule['watch'];
+    if (raw is! Map) {
+      throw AbiError(id, 'no watch rule');
     }
+    final spec = Map<String, dynamic>.from(raw);
+    final budget = timeout ?? const Duration(seconds: 60);
+    return _guardErrors(() async {
+      try {
+        if (spec['url'] is String && spec['extract'] is List) {
+          return await _executeWatch(spec, url).timeout(budget);
+        }
+        if (spec['direct'] == true) {
+          return _directWatch(spec, url);
+        }
+        throw AbiError(
+          id,
+          'watch needs {"direct": true} or url+extract pipeline',
+        );
+      } on TimeoutException {
+        throw TimeoutError(
+          id,
+          'rule watch timed out after ${budget.inSeconds}s',
+        );
+      }
+    });
+  }
+
+  String _directWatch(Map<String, dynamic> spec, String url) {
+    return jsonEncode({
+      'url': url,
+      if (_watchHeaders(spec, url).isNotEmpty)
+        'headers': _watchHeaders(spec, url),
+    });
+  }
+
+  Map<String, dynamic> _watchHeaders(Map<String, dynamic> spec, String url) {
     final headers = <String, dynamic>{};
     final watchHeaders = spec['headers'];
     if (watchHeaders is Map) {
@@ -182,7 +218,7 @@ class RuleSource implements SourceProvider {
         }
       });
     }
-    return jsonEncode({'url': url, if (headers.isNotEmpty) 'headers': headers});
+    return headers;
   }
 
   @override
@@ -206,14 +242,23 @@ class RuleSource implements SourceProvider {
       throw AbiError(id, 'no $op rule');
     }
     final budget = timeout ?? const Duration(seconds: 30);
+    return _guardErrors(() async {
+      try {
+        return await _execute(
+          op,
+          Map<String, dynamic>.from(spec),
+          vars,
+        ).timeout(budget);
+      } on TimeoutException {
+        throw TimeoutError(id, 'rule $op timed out after ${budget.inSeconds}s');
+      }
+    });
+  }
+
+  /// 统一把底层异常映射为 grain_engine 类型化异常。
+  Future<T> _guardErrors<T>(Future<T> Function() body) async {
     try {
-      return await _execute(
-        op,
-        Map<String, dynamic>.from(spec),
-        vars,
-      ).timeout(budget);
-    } on TimeoutException {
-      throw TimeoutError(id, 'rule $op timed out after ${budget.inSeconds}s');
+      return await body();
     } on GrainException {
       rethrow;
     } on HostNotAllowedException catch (e) {
@@ -361,11 +406,196 @@ class RuleSource implements SourceProvider {
   }
 
   // ---------------------------------------------------------------------------
+  // watch 管线（Step 4b）
+  // ---------------------------------------------------------------------------
+
+  /// 多候选（fallback 展开）× 提取管线 × acceptIf，第一个被接受的候选胜出。
+  Future<String> _executeWatch(Map<String, dynamic> spec, String url) async {
+    final candidates = await _watchCandidates(spec, url);
+    Object? lastError;
+    for (final candidate in candidates) {
+      final String? extracted;
+      try {
+        extracted = await _watchAttempt(spec, candidate);
+      } on Exception catch (e) {
+        // 单候选失败（网络错/解析错）不终止，尝试下一线路。
+        lastError = e;
+        continue;
+      }
+      if (extracted == null || extracted.isEmpty) continue;
+      if (!await _watchAccepted(spec, extracted)) continue;
+      return jsonEncode(_watchResult(spec, candidate, extracted));
+    }
+    throw PluginLogicError(
+      id,
+      'watch: no candidate produced an accepted url'
+      '${lastError != null ? ' (last error: $lastError)' : ''}',
+    );
+  }
+
+  /// 展开候选 URL：无 fallback 时只有原 URL；有 fallback 时按 range × replace
+  /// 生成（replace 的正则替换在 Worker 内执行）。
+  Future<List<String>> _watchCandidates(
+    Map<String, dynamic> spec,
+    String url,
+  ) async {
+    final fallback = spec['fallback'];
+    if (fallback is! Map) return [url];
+
+    var start = 1;
+    var end = 1;
+    final range = fallback['range'];
+    if (range is List && range.length == 2) {
+      start = range[0] as int;
+      end = range[1] as int;
+    }
+    final replaces = (fallback['replace'] as List).cast<Map<String, dynamic>>();
+
+    final out = <String>[];
+    for (var n = start; n <= end; n++) {
+      var mutated = url;
+      for (final entry in replaces) {
+        final replacement = (entry['with'] as String).replaceAll('{n}', '$n');
+        mutated = await DocWorker.instance.regexReplace(
+          mutated,
+          entry['pattern'] as String,
+          replacement,
+        );
+      }
+      out.add(mutated);
+    }
+    // replace 未命中时候选全部相同，去重避免重复请求。
+    return out.toSet().toList(growable: false);
+  }
+
+  /// 单候选：请求 → extract 管线。管线任一步无结果返回 null。
+  Future<String?> _watchAttempt(
+    Map<String, dynamic> spec,
+    String candidate,
+  ) async {
+    final vars = {'url': candidate};
+    final requestUrl = _buildUrl(
+      _requireSpecString(spec, 'url'),
+      vars,
+      encode: false,
+    );
+    final method = (spec['method'] as String? ?? 'GET').toUpperCase();
+    final response = await _request(
+      requestUrl,
+      method,
+      _headersFor(spec, vars),
+      null,
+    );
+
+    var value = response.body;
+    for (final step in spec['extract'] as List) {
+      final next = await _watchStep(step, value);
+      if (next == null || next.isEmpty) return null;
+      value = next;
+    }
+    return value;
+  }
+
+  Future<String?> _watchStep(Object? step, String input) async {
+    final map = step as Map<String, dynamic>;
+    switch (map['type']) {
+      case 'regex':
+        return DocWorker.instance.regex(
+          input,
+          map['pattern'] as String,
+          group: map['group'] is int ? map['group'] as int : 1,
+        );
+      case 'json':
+        final Object? decoded;
+        try {
+          decoded = jsonDecode(input);
+        } on FormatException {
+          return null;
+        }
+        final value = _jsonPath(decoded, map['path'] as String);
+        if (value == null) return null;
+        return value is String ? value : jsonEncode(value);
+      default:
+        throw AbiError(id, 'unsupported watch.extract step: ${map['type']}');
+    }
+  }
+
+  /// `$.a.b[0].c` 形式的受限 JSON 路径；走不通返回 null。
+  static Object? _jsonPath(Object? root, String path) {
+    if (!path.startsWith(r'$')) return null;
+    var rest = path.substring(1);
+    Object? current = root;
+    while (rest.isNotEmpty) {
+      if (rest.startsWith('.')) {
+        rest = rest.substring(1);
+        final stop = rest.indexOf(RegExp(r'[.\[]'));
+        final key = stop < 0 ? rest : rest.substring(0, stop);
+        rest = stop < 0 ? '' : rest.substring(stop);
+        if (key.isEmpty || current is! Map) return null;
+        current = current[key];
+      } else if (rest.startsWith('[')) {
+        final stop = rest.indexOf(']');
+        if (stop < 0) return null;
+        final index = int.tryParse(rest.substring(1, stop));
+        rest = rest.substring(stop + 1);
+        if (index == null || current is! List) return null;
+        if (index < 0 || index >= current.length) return null;
+        current = current[index];
+      } else {
+        return null;
+      }
+    }
+    return current;
+  }
+
+  /// `acceptIf: "url =~ <regex>"`；省略即接受。匹配在 Worker 内执行。
+  Future<bool> _watchAccepted(Map<String, dynamic> spec, String value) async {
+    final acceptIf = spec['acceptIf'];
+    if (acceptIf == null) return true;
+    final pattern = (acceptIf as String)
+        .substring(acceptIf.indexOf('=~') + 2)
+        .trim();
+    return await DocWorker.instance.regex(value, pattern, group: 0) != null;
+  }
+
+  /// 组装 watch 结果：`"$"` = 管线产出；其余字符串按 `{url}`/`{base}` 展开。
+  Map<String, dynamic> _watchResult(
+    Map<String, dynamic> spec,
+    String candidate,
+    String value,
+  ) {
+    final out = <String, dynamic>{};
+    final raw = spec['result'];
+    if (raw is Map) {
+      raw.forEach((k, v) {
+        if (v is String) {
+          out['$k'] = v == r'$'
+              ? value
+              : _expand(v, {'url': candidate}, encode: false);
+        } else if (v is Map) {
+          out['$k'] = {
+            for (final e in v.entries)
+              '${e.key}': _expand('${e.value}', {
+                'url': candidate,
+              }, encode: false),
+          };
+        }
+      });
+    }
+    out.putIfAbsent('url', () => value);
+    return out;
+  }
+
+  // ---------------------------------------------------------------------------
   // 模板与校验
   // ---------------------------------------------------------------------------
 
-  String _buildUrl(String template, Map<String, String> vars) {
-    final expanded = _expand(template, vars);
+  String _buildUrl(
+    String template,
+    Map<String, String> vars, {
+    bool encode = true,
+  }) {
+    final expanded = _expand(template, vars, encode: encode);
     if (expanded.startsWith('http://') || expanded.startsWith('https://')) {
       return expanded;
     }
@@ -380,6 +610,103 @@ class RuleSource implements SourceProvider {
       out = out.replaceAll('{${entry.key}}', value);
     }
     return out;
+  }
+
+  /// watch 装载期校验：形态（direct / url+extract）、extract 步骤、
+  /// fallback 与 acceptIf 的形状与正则合法性。运行期代码依赖这里的形状保证。
+  static void _validateWatch(String id, Map watch) {
+    if (watch['direct'] == true) return;
+    if (watch['url'] is! String || watch['extract'] is! List) {
+      throw AbiError(
+        id,
+        'watch needs {"direct": true} or url+extract pipeline',
+      );
+    }
+    for (final step in watch['extract'] as List) {
+      if (step is! Map) {
+        throw AbiError(id, 'watch.extract steps must be objects');
+      }
+      switch (step['type']) {
+        case 'regex':
+          _requirePattern(id, step['pattern'], 'watch.extract regex');
+          if (step['group'] != null && step['group'] is! int) {
+            throw AbiError(id, 'watch.extract regex group must be an integer');
+          }
+        case 'json':
+          final path = step['path'];
+          if (path is! String || !path.startsWith(r'$')) {
+            throw AbiError(id, r'watch.extract json path must start with $');
+          }
+        default:
+          throw AbiError(id, 'unsupported watch.extract step: ${step['type']}');
+      }
+    }
+
+    final fallback = watch['fallback'];
+    if (fallback != null) {
+      if (fallback is! Map) {
+        throw AbiError(id, 'watch.fallback must be an object');
+      }
+      if (fallback['mutate'] != 'url') {
+        throw AbiError(id, 'watch.fallback.mutate must be "url"');
+      }
+      final replaces = fallback['replace'];
+      if (replaces is! List || replaces.isEmpty) {
+        throw AbiError(id, 'watch.fallback.replace must be a non-empty list');
+      }
+      for (final entry in replaces) {
+        if (entry is! Map || entry['with'] is! String) {
+          throw AbiError(
+            id,
+            'watch.fallback.replace entries need pattern/with',
+          );
+        }
+        _requirePattern(id, entry['pattern'], 'watch.fallback.replace');
+      }
+      final range = fallback['range'];
+      if (range != null) {
+        if (range is! List ||
+            range.length != 2 ||
+            range.any((e) => e is! int)) {
+          throw AbiError(id, 'watch.fallback.range must be [start, end]');
+        }
+        final start = range[0] as int;
+        final end = range[1] as int;
+        if (end < start || end - start > 32) {
+          throw AbiError(
+            id,
+            'watch.fallback.range out of bounds (max 33 candidates)',
+          );
+        }
+      }
+    }
+
+    final acceptIf = watch['acceptIf'];
+    if (acceptIf != null) {
+      if (acceptIf is! String) {
+        throw AbiError(id, 'watch.acceptIf must be a string');
+      }
+      final sep = acceptIf.indexOf('=~');
+      if (sep < 0 || acceptIf.substring(0, sep).trim() != 'url') {
+        throw AbiError(
+          id,
+          'watch.acceptIf must be of the form "url =~ <regex>"',
+        );
+      }
+      _requirePattern(id, acceptIf.substring(sep + 2).trim(), 'watch.acceptIf');
+    }
+  }
+
+  /// 编译期校验正则合法性（匹配本身在 Worker 内执行，这里只挡语法错误）。
+  static void _requirePattern(String id, Object? pattern, String context) {
+    if (pattern is! String || pattern.isEmpty) {
+      throw AbiError(id, '$context needs a non-empty pattern');
+    }
+    try {
+      RegExp(pattern);
+    } on FormatException catch (e) {
+      throw AbiError(id, '$context invalid regex: $e');
+    }
   }
 
   static void _validateSpec(String id, String op, Map spec) {
