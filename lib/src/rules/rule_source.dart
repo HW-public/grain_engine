@@ -40,11 +40,11 @@ class RuleSource implements SourceProvider {
     required this.name,
     required this.metadata,
     required Map<String, dynamic> rule,
-    required Set<String> allowedHosts,
+    required Set<AllowedOrigin> allowedOrigins,
     RuleRequestFn? request,
   }) : _rule = rule,
        _client = request == null
-           ? GrainHttpClient(allowedHosts: allowedHosts)
+           ? GrainHttpClient(allowedOrigins: allowedOrigins)
            : null {
     _request =
         request ??
@@ -106,13 +106,23 @@ class RuleSource implements SourceProvider {
     }
     if (watch is Map) _validateWatch(id, watch);
 
-    final hosts = <String>{baseUri.host};
+    // base 的 host 按裸 host 放行（任意 scheme/端口，兼容旧行为）；
+    // permissions.net 条目带 scheme 的解析为三元组，裸 host 原样放行，
+    // 无效条目跳过。
+    final origins = <AllowedOrigin>{AllowedOrigin.host(baseUri.host)};
     final permissions = rule['permissions'];
     if (permissions is Map && permissions['net'] is List) {
       for (final entry in permissions['net'] as List) {
         if (entry is! String) continue;
-        final uri = Uri.tryParse(entry);
-        if (uri != null && uri.host.isNotEmpty) hosts.add(uri.host);
+        if (entry.contains('://')) {
+          final origin = AllowedOrigin.tryParse(entry);
+          if (origin != null) origins.add(origin);
+        } else {
+          final host = entry.trim();
+          if (host.isNotEmpty && !host.contains('/')) {
+            origins.add(AllowedOrigin.host(host));
+          }
+        }
       }
     }
 
@@ -131,7 +141,7 @@ class RuleSource implements SourceProvider {
       name: name,
       metadata: metadata,
       rule: rule,
-      allowedHosts: hosts,
+      allowedOrigins: origins,
       request: request,
     );
   }
@@ -433,8 +443,8 @@ class RuleSource implements SourceProvider {
     );
   }
 
-  /// 展开候选 URL：无 fallback 时只有原 URL；有 fallback 时按 range × replace
-  /// 生成（replace 的正则替换在 Worker 内执行）。
+  /// 展开候选 URL：无 fallback 时只有原 URL；有 fallback 时先试原始 URL，
+  /// 再按 range × replace 生成线路候选（replace 的正则替换在 Worker 内执行）。
   Future<List<String>> _watchCandidates(
     Map<String, dynamic> spec,
     String url,
@@ -451,7 +461,7 @@ class RuleSource implements SourceProvider {
     }
     final replaces = (fallback['replace'] as List).cast<Map<String, dynamic>>();
 
-    final out = <String>[];
+    final out = <String>[url];
     for (var n = start; n <= end; n++) {
       var mutated = url;
       for (final entry in replaces) {
@@ -464,7 +474,8 @@ class RuleSource implements SourceProvider {
       }
       out.add(mutated);
     }
-    // replace 未命中时候选全部相同，去重避免重复请求。
+    // 原 URL 通常等于某个 range 候选（或 replace 未命中时全部相同），
+    // 去重保序：原 URL 永远排第一。
     return out.toSet().toList(growable: false);
   }
 
@@ -504,6 +515,7 @@ class RuleSource implements SourceProvider {
           input,
           map['pattern'] as String,
           group: map['group'] is int ? map['group'] as int : 1,
+          ignoreCase: map['ignoreCase'] == true,
         );
       case 'json':
         final Object? decoded;
@@ -548,14 +560,30 @@ class RuleSource implements SourceProvider {
     return current;
   }
 
-  /// `acceptIf: "url =~ <regex>"`；省略即接受。匹配在 Worker 内执行。
+  /// `acceptIf`：字符串 `"url =~ <regex>"`，或对象
+  /// `{"pattern": "<regex>", "ignoreCase": true}`；省略即接受。
+  /// 匹配在 Worker 内执行。
   Future<bool> _watchAccepted(Map<String, dynamic> spec, String value) async {
     final acceptIf = spec['acceptIf'];
     if (acceptIf == null) return true;
-    final pattern = (acceptIf as String)
-        .substring(acceptIf.indexOf('=~') + 2)
-        .trim();
-    return await DocWorker.instance.regex(value, pattern, group: 0) != null;
+    final String pattern;
+    final bool ignoreCase;
+    if (acceptIf is Map) {
+      pattern = acceptIf['pattern'] as String;
+      ignoreCase = acceptIf['ignoreCase'] == true;
+    } else {
+      pattern = (acceptIf as String)
+          .substring(acceptIf.indexOf('=~') + 2)
+          .trim();
+      ignoreCase = false;
+    }
+    return await DocWorker.instance.regex(
+          value,
+          pattern,
+          group: 0,
+          ignoreCase: ignoreCase,
+        ) !=
+        null;
   }
 
   /// 组装 watch 结果：`"$"` = 管线产出；其余字符串按 `{url}`/`{base}` 展开。
@@ -606,7 +634,11 @@ class RuleSource implements SourceProvider {
   String _expand(String input, Map<String, String> vars, {bool encode = true}) {
     var out = input.replaceAll('{base}', base);
     for (final entry in vars.entries) {
-      final value = encode ? Uri.encodeComponent(entry.value) : entry.value;
+      // {url} 语义上是完整 URL / 站内路径（detail/watch 的入参），永远原样
+      // 替换——编码它会破坏 list→detail 的 URL 传递；其余变量（keyword/id/
+      // page）按 encode 决定是否 URL 编码。
+      final raw = !encode || entry.key == 'url';
+      final value = raw ? entry.value : Uri.encodeComponent(entry.value);
       out = out.replaceAll('{${entry.key}}', value);
     }
     return out;
@@ -631,6 +663,12 @@ class RuleSource implements SourceProvider {
           _requirePattern(id, step['pattern'], 'watch.extract regex');
           if (step['group'] != null && step['group'] is! int) {
             throw AbiError(id, 'watch.extract regex group must be an integer');
+          }
+          if (step['ignoreCase'] != null && step['ignoreCase'] is! bool) {
+            throw AbiError(
+              id,
+              'watch.extract regex ignoreCase must be a boolean',
+            );
           }
         case 'json':
           final path = step['path'];
@@ -683,17 +721,31 @@ class RuleSource implements SourceProvider {
 
     final acceptIf = watch['acceptIf'];
     if (acceptIf != null) {
-      if (acceptIf is! String) {
-        throw AbiError(id, 'watch.acceptIf must be a string');
-      }
-      final sep = acceptIf.indexOf('=~');
-      if (sep < 0 || acceptIf.substring(0, sep).trim() != 'url') {
+      if (acceptIf is Map) {
+        // 对象形态：{"pattern": "...", "ignoreCase": true}
+        _requirePattern(id, acceptIf['pattern'], 'watch.acceptIf');
+        if (acceptIf['ignoreCase'] != null && acceptIf['ignoreCase'] is! bool) {
+          throw AbiError(id, 'watch.acceptIf.ignoreCase must be a boolean');
+        }
+      } else if (acceptIf is String) {
+        final sep = acceptIf.indexOf('=~');
+        if (sep < 0 || acceptIf.substring(0, sep).trim() != 'url') {
+          throw AbiError(
+            id,
+            'watch.acceptIf must be of the form "url =~ <regex>"',
+          );
+        }
+        _requirePattern(
+          id,
+          acceptIf.substring(sep + 2).trim(),
+          'watch.acceptIf',
+        );
+      } else {
         throw AbiError(
           id,
-          'watch.acceptIf must be of the form "url =~ <regex>"',
+          'watch.acceptIf must be a string or {"pattern": ..., "ignoreCase": ...}',
         );
       }
-      _requirePattern(id, acceptIf.substring(sep + 2).trim(), 'watch.acceptIf');
     }
   }
 

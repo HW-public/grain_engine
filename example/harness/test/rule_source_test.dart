@@ -64,6 +64,40 @@ void main() {
     expect(watch['url'], 'https://cdn/1.m3u8');
   });
 
+  test(
+    'rule with mixed permissions.net entries loads and requests work',
+    () async {
+      final urls = <String>[];
+      final provider = RuleSource.fromMap(
+        {
+          'schema': 1,
+          'id': 'perm.test',
+          'base': 'https://perm.test',
+          'permissions': {
+            'net': [
+              'https://cdn.perm.test:443', // 三元组
+              'http://img.perm.test', // 三元组，省略端口取默认 80
+              'static.perm.test', // 裸 host
+              42, // 非字符串，跳过
+              '://bad', // 无效条目，跳过
+              '', // 空条目，跳过
+            ],
+          },
+          'list': {'url': '/list', 'parser': 'maccms:list'},
+        },
+        request: (url, method, headers, body) async {
+          urls.add(url);
+          return _resp(_maccmsList);
+        },
+      );
+      addTearDown(provider.dispose);
+
+      final rows = jsonDecode(await provider.callLatest(1)) as List;
+      expect(rows, hasLength(2));
+      expect(urls.single, 'https://perm.test/list');
+    },
+  );
+
   test('rejects unsupported schema and parser', () {
     expect(
       () => RuleSource.fromMap({
@@ -354,6 +388,45 @@ void main() {
         }),
       ),
       throwsA(isA<AbiError>()),
+    );
+    // acceptIf 数字等非字符串/非对象形态装载期拒绝。
+    expect(
+      () => RuleSource.fromMap(
+        rule({
+          'url': '/p',
+          'extract': [
+            {'type': 'regex', 'pattern': 'a'},
+          ],
+          'acceptIf': 1,
+        }),
+      ),
+      throwsA(isA<AbiError>()),
+    );
+    // acceptIf 对象形态缺少 pattern 装载期拒绝。
+    expect(
+      () => RuleSource.fromMap(
+        rule({
+          'url': '/p',
+          'extract': [
+            {'type': 'regex', 'pattern': 'a'},
+          ],
+          'acceptIf': {'ignoreCase': true},
+        }),
+      ),
+      throwsA(isA<AbiError>()),
+    );
+    // 合法对象形态（pattern + ignoreCase）可装载。
+    expect(
+      () => RuleSource.fromMap(
+        rule({
+          'url': '/p',
+          'extract': [
+            {'type': 'regex', 'pattern': 'a', 'ignoreCase': true},
+          ],
+          'acceptIf': {'pattern': r'\.M3U8', 'ignoreCase': true},
+        }),
+      ),
+      returnsNormally,
     );
     // fallback range 超限。
     expect(
