@@ -30,3 +30,9 @@ wasmtime = []
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }
+[patch.crates-io]
+# Windows trap path: wasmtime 14 libcall impls are `extern "C"`, so the SEH
+# unwind started by `longjmp` crosses a nounwind frame and modern rustc aborts
+# the process (affects BOTH fuel and epoch traps). Declare the frame
+# `C-unwind` until an upstream wasmtime fixed on Windows is adopted.
+wasmtime-runtime = { path = "vendor/wasmtime-runtime" }

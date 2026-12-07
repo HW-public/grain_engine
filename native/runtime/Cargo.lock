@@ -3084,8 +3084,6 @@ dependencies = [
 [[package]]
 name = "wasmtime-runtime"
 version = "14.0.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1d07986b2327b5e7f535ed638fbde25990fc8f85400194fda0d26db71c7b685e"
 dependencies = [
  "anyhow",
  "cc",
