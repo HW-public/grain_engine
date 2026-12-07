@@ -896,9 +896,9 @@ fn wire__crate__api__grain_wasm_module_id_get_global_type_impl(
             let api_that = that.cst_decode();
             let api_global = global.cst_decode();
             transform_result_dco::<_, _, ()>((move || {
-                let output_ok = Result::<_, ()>::Ok(crate::api::GrainWasmModuleId::get_global_type(
-                    &api_that, api_global,
-                ))?;
+                let output_ok = Result::<_, ()>::Ok(
+                    crate::api::GrainWasmModuleId::get_global_type(&api_that, api_global),
+                )?;
                 Ok(output_ok)
             })())
         },
@@ -940,9 +940,9 @@ fn wire__crate__api__grain_wasm_module_id_get_memory_data_impl(
             let api_that = that.cst_decode();
             let api_memory = memory.cst_decode();
             transform_result_dco::<_, _, ()>((move || {
-                let output_ok = Result::<_, ()>::Ok(crate::api::GrainWasmModuleId::get_memory_data(
-                    &api_that, api_memory,
-                ))?;
+                let output_ok = Result::<_, ()>::Ok(
+                    crate::api::GrainWasmModuleId::get_memory_data(&api_that, api_memory),
+                )?;
                 Ok(output_ok)
             })())
         },
@@ -1030,9 +1030,9 @@ fn wire__crate__api__grain_wasm_module_id_get_memory_type_impl(
             let api_that = that.cst_decode();
             let api_memory = memory.cst_decode();
             transform_result_dco::<_, _, ()>((move || {
-                let output_ok = Result::<_, ()>::Ok(crate::api::GrainWasmModuleId::get_memory_type(
-                    &api_that, api_memory,
-                ))?;
+                let output_ok = Result::<_, ()>::Ok(
+                    crate::api::GrainWasmModuleId::get_memory_type(&api_that, api_memory),
+                )?;
                 Ok(output_ok)
             })())
         },
@@ -1076,9 +1076,9 @@ fn wire__crate__api__grain_wasm_module_id_get_table_size_impl(
             let api_that = that.cst_decode();
             let api_table = table.cst_decode();
             transform_result_dco::<_, _, ()>((move || {
-                let output_ok = Result::<_, ()>::Ok(crate::api::GrainWasmModuleId::get_table_size(
-                    &api_that, api_table,
-                ))?;
+                let output_ok = Result::<_, ()>::Ok(
+                    crate::api::GrainWasmModuleId::get_table_size(&api_that, api_table),
+                )?;
                 Ok(output_ok)
             })())
         },
@@ -1098,9 +1098,9 @@ fn wire__crate__api__grain_wasm_module_id_get_table_type_impl(
             let api_that = that.cst_decode();
             let api_table = table.cst_decode();
             transform_result_dco::<_, _, ()>((move || {
-                let output_ok = Result::<_, ()>::Ok(crate::api::GrainWasmModuleId::get_table_type(
-                    &api_that, api_table,
-                ))?;
+                let output_ok = Result::<_, ()>::Ok(
+                    crate::api::GrainWasmModuleId::get_table_type(&api_that, api_table),
+                )?;
                 Ok(output_ok)
             })())
         },
@@ -1123,8 +1123,9 @@ fn wire__crate__api__grain_wasm_module_id_grow_memory_impl(
             let api_pages = pages.cst_decode();
             transform_result_dco::<_, _, flutter_rust_bridge::for_generated::anyhow::Error>(
                 (move || {
-                    let output_ok =
-                        crate::api::GrainWasmModuleId::grow_memory(&api_that, api_memory, api_pages)?;
+                    let output_ok = crate::api::GrainWasmModuleId::grow_memory(
+                        &api_that, api_memory, api_pages,
+                    )?;
                     Ok(output_ok)
                 })(),
             )
@@ -1508,8 +1509,9 @@ fn wire__crate__api__grain_wasm_shared_memory_data_pointer_impl(
         move || {
             let api_that = that.cst_decode();
             transform_result_dco::<_, _, ()>((move || {
-                let output_ok =
-                    Result::<_, ()>::Ok(crate::api::GrainWasmSharedMemory::data_pointer(&api_that))?;
+                let output_ok = Result::<_, ()>::Ok(
+                    crate::api::GrainWasmSharedMemory::data_pointer(&api_that),
+                )?;
                 Ok(output_ok)
             })())
         },
@@ -3454,7 +3456,10 @@ impl flutter_rust_bridge::IntoDart for crate::api::GrainWasmInstanceId {
         [self.0.into_into_dart().into_dart()].into_dart()
     }
 }
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::GrainWasmInstanceId {}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::GrainWasmInstanceId
+{
+}
 impl flutter_rust_bridge::IntoIntoDart<crate::api::GrainWasmInstanceId>
     for crate::api::GrainWasmInstanceId
 {
@@ -6481,7 +6486,8 @@ mod io {
     }
 
     #[unsafe(no_mangle)]
-    pub extern "C" fn frbgen_grain_wasm_cst_new_box_autoadd_table_args() -> *mut wire_cst_table_args {
+    pub extern "C" fn frbgen_grain_wasm_cst_new_box_autoadd_table_args() -> *mut wire_cst_table_args
+    {
         flutter_rust_bridge::for_generated::new_leak_box_ptr(
             wire_cst_table_args::new_with_null_ptr(),
         )
