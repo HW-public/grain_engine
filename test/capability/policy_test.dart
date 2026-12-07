@@ -45,13 +45,18 @@ void main() {
       ]).allowsUrl(Uri.parse('http://192.168.1.1')),
       isFalse,
     );
-    // 显式精确写了私有 host 才放行。
+    // 声明了私有 host 也不放行：必须显式开 allowPrivateNetwork。
     expect(
       _policy([
         'http://192.168.1.1:80',
       ]).allowsUrl(Uri.parse('http://192.168.1.1')),
-      isTrue,
+      isFalse,
     );
+    // 显式 opt-in 后，精确规则才生效。
+    final optedIn = GrainHostPolicy.fromPermissions({
+      'net': ['http://192.168.1.1:80'],
+    }, allowPrivateNetwork: true);
+    expect(optedIn.allowsUrl(Uri.parse('http://192.168.1.1')), isTrue);
   });
 
   test('private host classification', () {

@@ -158,14 +158,17 @@ class GrainHostPolicy {
 
   /// 是否放行该 URL。
   ///
-  /// 私有网段在规则显式写了该 host 的情况下才放行（[allowPrivateNetwork]
-  /// 或规则本身精确写了该 IP）；其余情况私有地址一律拒绝。
+  /// 私有网段默认拒绝，且**只有**在显式开启 [allowPrivateNetwork] 时才允许
+  /// 被精确规则放行（通配规则永远不放行私有地址）。插件只是在 metadata 里
+  /// 声明了私有 host 并不构成放行——装载期会直接拒绝，运行期这里也必须
+  /// 一致，否则 [allowPrivateNetwork] 就只是个无效开关。
   bool allowsUrl(Uri uri) {
     final host = uri.host.toLowerCase();
     final isPrivate = isPrivateHost(host);
 
     if (isPrivate) {
-      // 私有地址必须由规则显式精确放行，通配规则不放行私有地址。
+      if (!allowPrivateNetwork) return false;
+      // 显式开启后仍需精确规则匹配；通配规则不放行私有地址。
       for (final rule in netRules) {
         if (!rule.isWildcard && rule.allows(uri)) return true;
       }
