@@ -74,6 +74,9 @@ guest handle 形如 `0x40000000 | slab_index`，永不与 host handle（<0x40000
 | `grain_log(level, ptr, len)` | —；level 0=debug 1=info 2=warn 3=error |
 | `grain_http_request(req_ptr, req_len) -> handle` | req `{"url","method","headers":{...},"body"}`；resp `{"status":int,"headers":{...},"body":"..."}` 或错误信封 |
 | `grain_xpath_query(html_ptr,html_len,xpath_ptr,xpath_len) -> handle` | `{"results":["text",...]}` 或错误信封 |
+| `grain_doc_open(html_ptr, html_len) -> handle` | `{"docId":int}` 或错误信封。解析一次、可反复 extract。页面上限 2 MB（超限 `fuel`），同时打开上限 8 份 |
+| `grain_doc_extract(doc_id, req_ptr, req_len) -> handle` | 请求 `{"items":"css","fields":{...},"limit","skip","baseUrl"}`；响应 `{"rows":[{...}]}` 或错误信封。形状与选择器约束见 `docs/m1-contract.md` §2/§4 |
+| `grain_doc_close(doc_id) -> handle` | `{"ok":true}` 或错误信封；关闭后再 extract 同 id 返回 `abi` |
 | `grain_crypto_md5(ptr, len) -> handle` | `{"value":"hex"}` 或错误信封 |
 | `grain_crypto_base64_encode(ptr, len) -> handle` | `{"value":"b64"}` 或错误信封 |
 | `grain_event_wait(handle, buf_ptr, buf_cap) -> i32` | 0=未完成；-1=buf 太小（guest 翻倍重试）；-2=未知 handle；>0=已写入 buf 的响应 JSON 字节数 |
@@ -85,6 +88,11 @@ GBK 回退的顺序解码，支持 utf-8、gbk（gb2312/gb18030 归一化）、b
 每个插件实例持有独立的内存 cookie jar，自动处理 `Set-Cookie` 与后续请求的
 `Cookie`。重定向由宿主手动跟随，最多 5 跳；初始 URL 与每一跳都校验
 `allowedHosts`，任一跳不通过返回 `code:"permission"`（不是 `fuel`）。
+
+`grain_doc_*` 是批量提取原语：一次解析 + 一次调用返回 N 行 × M 字段，
+替代「每取一个字段就重新解析一遍」。解析与选择器执行全部在宿主侧的 worker
+isolate 进行，单次调用 5 s 硬超时（超时 kill 并重建 worker），因此**插件内
+不需要、也不应该自旋等待**。它是可选 import——未声明则宿主不注册。
 
 ## 错误信封（v0.1 新增）
 

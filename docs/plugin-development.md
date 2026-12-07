@@ -59,6 +59,7 @@ pub async fn search(keyword: String) -> Result<Value> {
 | --- | --- |
 | `grain_pdk::http(method, url, headers_json, body)` | 宿主代发 HTTP；响应含 `status`/`headers`/`body` |
 | `grain_pdk::xpath_query(html, xpath)` | 宿主 XPath 查询，返回文本数组 |
+| `grain_pdk::Doc::open(html)` → `.extract(req)` → `.close()` | 批量 HTML 提取：解析一次，返回 N 行 × M 字段（`items` 选择器 + `fields` 形状，同 `docs/m1-contract.md` §2）。比逐字段 XPath 快两三个数量级；2 MB/8 份/5 s 上限 |
 | `grain_pdk::host_md5(data)` / `host_base64(data)` | 宿主加密（插件内也有纯 Rust `md5_hex`/`base64_encode` 可对照） |
 | `grain_pdk::log(level, msg)` | 宿主日志（`LogLevel::Debug/Info/Warn/Error`，进宿主每插件日志环） |
 | `grain_pdk::urlencode(s)` / `md5_hex(b)` / `base64_encode(b)` | 纯 Rust 计算原语，不依赖宿主 |
@@ -99,13 +100,18 @@ plugin.dispose();
   给插件加 fuel 上限（指令预算）。
 - trap（guest panic/unreachable）只影响该实例，宿主进程与其他插件不受影响。
 
-> **警示：fuel 不是可靠的中断机制。**
-> `fuelAmount` 是**指令预算**，不是超时。实测结论不一致：桌面 harness 中
-> fuel 耗尽表现为正常 trap（`all fuel consumed by WebAssembly`），而
-> `flutter test` 下同一场景据报会 **abort 宿主进程**（cdylib 强制
-> panic=abort，`catch_unwind` 无法捕获）。矛盾尚未查清，因此：
-> 不要把 fuel 当作「死循环一定会被安全终止」的保证；插件不得依赖它做
-> 可控降级。基于时间的打断机制计划在 v1 提供。
+> **警示：fuel 不是中断机制，耗尽会 abort 进程。**
+> `fuelAmount` 是**指令预算**，不是超时。2026-12-07 复验确认（`flutter test`
+> 与纯 `dart run` 结果一致）：死循环烧光 fuel → Rust 侧
+> `panic in a function that cannot unwind` → cdylib 强制 panic=abort →
+> **整个宿主进程退出（退出码 127）**，`catch_unwind` 抓不住。
+> 因此：
+> - fuel 只能用于**可信插件**的成本上限，绝不要用它「掐死」可能跑飞的插件；
+> - 插件不得依赖它做可控降级；
+> - `panic()`（wasm `unreachable`）不同——它在内层被 wasmtime 转成 Trap，
+>   是可捕获的类型化错误，不影响进程与其他插件。
+> 基于时间的打断机制（wasmtime epoch）计划在 v1 提供，见
+> `docs/design/engine-v1-redesign.md` §19。
 
 完整示例见 `example/harness/`（`flutter run -d windows --release`，
 `WASM_DIR` 环境变量指向 wasm 产物目录）。
