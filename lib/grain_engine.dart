@@ -16,3 +16,4 @@ export 'src/host_runtime.dart';
 export 'src/plugin_loader.dart';
 export 'src/exceptions.dart';
 export 'src/doc_worker.dart';
+export 'src/stdlib/maccms.dart';
