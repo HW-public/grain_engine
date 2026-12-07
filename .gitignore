@@ -34,3 +34,6 @@ native/runtime/jniLibs/
 
 # 发布产物（tool/package_release.sh）
 dist/
+
+# 本地工作产物（OMC 计划/状态）
+.omc/
