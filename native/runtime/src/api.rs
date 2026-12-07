@@ -8,6 +8,7 @@ use anyhow::{Ok, Result};
 use flutter_rust_bridge::{frb, DartAbi, IntoDart};
 use once_cell::sync::Lazy;
 use std::io::Write;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 pub use std::sync::{Mutex, RwLock};
 use std::{cell::RefCell, collections::HashMap, fs, sync::Arc};
@@ -18,15 +19,134 @@ pub use wasmtime::{Func, Global, GlobalType, Memory, Module, SharedMemory, Table
 type Value = wasmtime::Val;
 type ValueType = wasmtime::ValType;
 
-static ARRAY: Lazy<RwLock<GlobalState>> = Lazy::new(|| RwLock::new(Default::default()));
+/// Instance registry: one short-lived map lock to hand out a per-instance
+/// handle, then all store access is guarded by that instance's own lock. Two
+/// plugins never contend with each other.
+static REGISTRY: Lazy<RwLock<HashMap<u32, Arc<Mutex<WasmiModuleImpl>>>>> =
+    Lazy::new(|| RwLock::new(HashMap::new()));
+static NEXT_ID: AtomicU32 = AtomicU32::new(0);
 
 thread_local!(static STORE: RefCell<Option<WasmiModuleImpl>> = const { RefCell::new(None) });
 
-#[frb(ignore)]
-#[derive(Default)]
-struct GlobalState {
-    map: HashMap<u32, WasmiModuleImpl>,
-    last_id: u32,
+/// One guest call active on this thread: which instance it belongs to and, while
+/// a Dart host callback is running, the store borrow lent to re-entrant stubs.
+struct ActiveCall {
+    module_id: u32,
+    lent: Option<*mut ()>,
+}
+
+thread_local! {
+    /// Active guest calls on this thread, innermost last. Used to tell a
+    /// re-entrant call on the same instance apart from a fresh call (which must
+    /// take the instance lock) and to hand the live store borrow to host
+    /// callbacks.
+    static ACTIVE_CALLS: RefCell<Vec<ActiveCall>> = const { RefCell::new(Vec::new()) };
+}
+
+fn is_reentrant(module_id: u32) -> bool {
+    ACTIVE_CALLS.with(|calls| calls.borrow().iter().any(|c| c.module_id == module_id))
+}
+
+/// Lends the store behind `ctx` to host callbacks of the innermost active call
+/// on `module_id`, restoring the previous lend on drop.
+struct LendStoreGuard {
+    module_id: u32,
+    previous: Option<*mut ()>,
+}
+
+impl LendStoreGuard {
+    /// `ctx` must outlive the returned guard.
+    fn install(module_id: u32, ctx: &mut StoreContextMut<'_, StoreState>) -> Self {
+        let erased: *mut () = (ctx as *mut StoreContextMut<'_, StoreState>).cast();
+        let previous = ACTIVE_CALLS.with(|calls| {
+            calls
+                .borrow_mut()
+                .iter_mut()
+                .rev()
+                .find(|c| c.module_id == module_id)
+                .and_then(|call| call.lent.replace(erased))
+        });
+        Self {
+            module_id,
+            previous,
+        }
+    }
+}
+
+impl Drop for LendStoreGuard {
+    fn drop(&mut self) {
+        let previous = self.previous;
+        ACTIVE_CALLS.with(|calls| {
+            if let Some(call) = calls
+                .borrow_mut()
+                .iter_mut()
+                .rev()
+                .find(|c| c.module_id == self.module_id)
+            {
+                call.lent = previous;
+            }
+        });
+    }
+}
+
+/// The module whose guest call is currently innermost on this thread.
+fn current_module_id() -> Option<u32> {
+    ACTIVE_CALLS.with(|calls| calls.borrow().last().map(|c| c.module_id))
+}
+
+/// Pops the innermost active call for `module_id`.
+struct ActiveCallGuard(u32);
+
+impl Drop for ActiveCallGuard {
+    fn drop(&mut self) {
+        ACTIVE_CALLS.with(|calls| {
+            let mut calls = calls.borrow_mut();
+            if let Some(pos) = calls.iter().rposition(|c| c.module_id == self.0) {
+                calls.remove(pos);
+            }
+        });
+    }
+}
+
+/// Returns the store context lent by an active host callback for `module_id`.
+///
+/// The returned context aliases the store borrowed by the guest call that
+/// invoked the callback. The lifetime is the caller's to bound; callers must
+/// use it only inside the callback (before `LendStoreGuard` is dropped).
+fn lent_store_context<'a>(module_id: u32) -> Option<StoreContextMut<'a, StoreState>> {
+    ACTIVE_CALLS.with(|calls| {
+        calls
+            .borrow()
+            .iter()
+            .rev()
+            .find(|c| c.module_id == module_id)
+            .and_then(|c| c.lent)
+            .map(|ptr| unsafe {
+                // SAFETY: the pointer targets the `Caller`-owned store borrow of
+                // the guest call currently executing on this thread. The borrow
+                // is suspended for the callback, `LendStoreGuard::drop` clears
+                // it before the borrow resumes, and no two guest calls share an
+                // instance on one thread.
+                std::ptr::read(ptr.cast::<StoreContextMut<'a, StoreState>>())
+            })
+    })
+}
+
+fn registry_get(id: u32) -> Arc<Mutex<WasmiModuleImpl>> {
+    REGISTRY
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&id)
+        .cloned()
+        .unwrap_or_else(|| panic!("unknown instance id {id}"))
+}
+
+/// Locks an instance, recovering from a poisoned mutex (a trapped guest must
+/// not take the whole runtime down).
+fn lock_instance(
+    instance: &Arc<Mutex<WasmiModuleImpl>>,
+) -> std::sync::MutexGuard<'_, WasmiModuleImpl> {
+    instance.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 fn default_val(ty: &ValueType) -> Value {
@@ -56,7 +176,6 @@ struct StoreState {
     stdout: Option<StreamSink<Vec<u8>>>,
     stderr: Option<StreamSink<Vec<u8>>>,
     functions: HashMap<usize, HostFunction>,
-    stack: CallStack,
     // TODO: add to stdin?
 }
 
@@ -68,12 +187,19 @@ struct HostFunction {
     result_types: Vec<ValueTy>,
 }
 
+/// Process-local handle to one instantiated module.
+///
+/// The field order must stay `(u32, RustOpaque<CallStack>)` because the Dart
+/// bindings (frb-generated, not regenerated in stage 0.9) still deserialize a
+/// `(int, CallStack)` tuple. The `CallStack` slot is now only an inert tag:
+/// nothing is pushed into it any more, so it carries no `Store` borrow.
 #[derive(Clone)]
 pub struct GrainWasmModuleId(pub u32, pub RustOpaque<CallStack>);
 
+/// Retained for the Dart wire shape only; the engine never pushes into it.
 #[frb(ignore)]
 #[derive(Clone, Default)]
-pub struct CallStack(Arc<RwLock<Vec<RwLock<StoreContextMut<'static, StoreState>>>>>);
+pub struct CallStack(#[allow(dead_code)] Arc<RwLock<()>>);
 
 #[derive(Debug, Clone, Copy)]
 pub struct GrainWasmInstanceId(pub u32);
@@ -127,13 +253,9 @@ pub fn module_builder(
     let guard = module.0.lock().unwrap();
     let engine = guard.engine();
 
-    let mut arr = ARRAY.write().unwrap();
-    arr.last_id += 1;
+    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed) + 1;
 
-    let id = arr.last_id;
-
-    let stack: CallStack = Default::default();
-    let module_id = GrainWasmModuleId(id, RustOpaque::new(stack.clone()));
+    let module_id = GrainWasmModuleId(id, RustOpaque::new(CallStack::default()));
 
     let mut linker = <Linker<StoreState>>::new(engine);
     let wasi_ctx = make_wasi_ctx(&module_id, &wasi_config)?;
@@ -148,7 +270,6 @@ pub fn module_builder(
             stdout: None,
             stderr: None,
             functions: Default::default(),
-            stack,
         },
     );
     let wasm_module = Arc::clone(&module.0);
@@ -176,7 +297,6 @@ pub fn module_builder(
                             stdout: None,
                             stderr: None,
                             functions: Default::default(),
-                            stack: Default::default(),
                         },
                     ),
                     instance: None,
@@ -202,7 +322,10 @@ pub fn module_builder(
         channels: num_threads
             .map(|num_threads| Arc::new(Mutex::new(FunctionChannels::new(num_threads as usize)))),
     };
-    arr.map.insert(id, module_builder);
+    REGISTRY
+        .write()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(id, Arc::new(Mutex::new(module_builder)));
 
     Ok(module_id)
 }
@@ -269,8 +392,8 @@ impl FunctionChannels {
 impl GrainWasmInstanceId {
     #[frb(sync)]
     pub fn exports(&self) -> Vec<ModuleExportValue> {
-        let mut v = ARRAY.write().unwrap();
-        let value = v.map.get_mut(&self.0).unwrap();
+        let instance = registry_get(self.0);
+        let mut value = lock_instance(&instance);
         let instance = value.instance.unwrap();
         let l = instance
             .exports(&mut value.store)
@@ -290,14 +413,21 @@ impl GrainWasmModuleId {
     }
 
     pub fn instantiate(&self) -> Result<GrainWasmInstanceId> {
-        let mut state = ARRAY.write().unwrap();
-        let module = state.map.get_mut(&self.0).unwrap();
+        let module_arc = registry_get(self.0);
+        let mut module = lock_instance(&module_arc);
         if module.instance.is_some() {
             return Err(anyhow::anyhow!("Instance already exists"));
         }
-        let instance = module
-            .linker
-            .instantiate(&mut module.store, &module.module.lock().unwrap())?;
+        let module = &mut *module;
+        let instance = {
+            let WasmiModuleImpl {
+                linker,
+                store,
+                module: wasm_module,
+                ..
+            } = module;
+            linker.instantiate(store, &wasm_module.lock().unwrap())?
+        };
 
         module.instance = Some(instance);
         let threads = module.threads.take();
@@ -385,14 +515,14 @@ impl GrainWasmModuleId {
 
     #[frb(sync)]
     pub fn link_imports(&self, imports: Vec<ModuleImport>) -> Result<()> {
-        let mut arr = ARRAY.write().unwrap();
-        let m = arr.map.get_mut(&self.0).unwrap();
+        let module_arc = registry_get(self.0);
+        let mut m = lock_instance(&module_arc);
         if m.instance.is_some() {
             return Err(anyhow::anyhow!("Instance already exists"));
         }
         for import in imports.iter() {
-            m.linker
-                .define(&mut m.store, &import.module, &import.name, &import.value)?;
+            let WasmiModuleImpl { linker, store, .. } = &mut *m;
+            linker.define(store, &import.module, &import.name, &import.value)?;
         }
         if let Some(threads) = m.threads.clone().as_ref() {
             for (thread_index, thread) in &mut threads.lock().unwrap().iter_mut().enumerate() {
@@ -401,7 +531,7 @@ impl GrainWasmModuleId {
                     let mapped_value = match &import.value {
                         ExternalValue::Func(f) => {
                             let ff = Self::map_function(
-                                m,
+                                &mut m,
                                 &f.func_wasmtime,
                                 thread_index,
                                 thread.store.as_context_mut(),
@@ -414,7 +544,7 @@ impl GrainWasmModuleId {
                             let v = match g.get(&mut m.store) {
                                 Val::FuncRef(Some(v)) => {
                                     let ff = Self::map_function(
-                                        m,
+                                        &mut m,
                                         &v,
                                         thread_index,
                                         thread.store.as_context_mut(),
@@ -438,7 +568,7 @@ impl GrainWasmModuleId {
                                 let v = t.get(&mut m.store, 0);
                                 if let Some(Val::FuncRef(Some(v))) = v {
                                     let ff = Self::map_function(
-                                        m,
+                                        &mut m,
                                         &v,
                                         thread_index,
                                         thread.store.as_context_mut(),
@@ -489,8 +619,10 @@ impl GrainWasmModuleId {
     }
 
     pub fn dispose(&self) -> Result<()> {
-        let mut arr = ARRAY.write().unwrap();
-        arr.map.remove(&self.0);
+        REGISTRY
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&self.0);
         Ok(())
     }
 
@@ -509,6 +641,23 @@ impl GrainWasmModuleId {
         args: Vec<WasmVal>,
     ) -> Result<Vec<WasmVal>> {
         let func: Func = func.func_wasmtime;
+        // A call re-entering this same instance from a host callback must not
+        // take the instance lock again: the outer call holds it, and its store
+        // borrow is lent to us by `execute_function`.
+        if is_reentrant(self.0) {
+            return self.call_guest(func, args);
+        }
+        ACTIVE_CALLS.with(|calls| {
+            calls.borrow_mut().push(ActiveCall {
+                module_id: self.0,
+                lent: None,
+            })
+        });
+        let _active = ActiveCallGuard(self.0);
+        self.call_guest(func, args)
+    }
+
+    fn call_guest(&self, func: Func, args: Vec<WasmVal>) -> Result<Vec<WasmVal>> {
         self.with_module_mut(|mut store| {
             let mut outputs: Vec<Value> =
                 func.ty(&store).results().map(|t| default_val(&t)).collect();
@@ -528,8 +677,8 @@ impl GrainWasmModuleId {
         use rayon::prelude::*;
 
         let (num_params, result_types, pool, channels) = {
-            let mut m = ARRAY.write().unwrap();
-            let module = m.map.get_mut(&self.0).unwrap();
+            let module_arc = registry_get(self.0);
+            let mut module = lock_instance(&module_arc);
 
             let func: Func = module
                 .instance
@@ -641,55 +790,38 @@ impl GrainWasmModuleId {
 
     #[frb(sync)]
     pub fn worker_execution(&self, worker_index: u32, results: Vec<WasmVal>) -> Result<()> {
-        let m = ARRAY.read().unwrap();
-        let module = m.map.get(&self.0).unwrap();
-        let worker = &module
-            .channels
-            .as_ref()
-            .unwrap()
-            .lock()
-            .unwrap()
-            .workers_out[worker_index as usize];
+        // Only the channel table is needed; clone it out and drop the instance
+        // lock so a worker feeding back results never contends with guest code.
+        let channels = {
+            let module_arc = registry_get(self.0);
+            let module = lock_instance(&module_arc);
+            module.channels.clone()
+        };
+        let worker = &channels.as_ref().unwrap().lock().unwrap().workers_out[worker_index as usize];
 
         worker.send(results.into_iter().map(|v| v.to_val()).collect())?;
         Ok(())
     }
 
     fn with_module_mut<T>(&self, f: impl FnOnce(StoreContextMut<'_, StoreState>) -> T) -> T {
-        {
-            let stack = self.1 .0.read().unwrap();
-            if let Some(caller) = stack.last() {
-                return f(caller.write().unwrap().as_context_mut());
-            }
+        // Re-entrant call from a host callback: reuse the borrow the active
+        // guest call already owns instead of re-locking this instance.
+        if let Some(ctx) = lent_store_context(self.0) {
+            return f(ctx);
         }
-        let mut arr = ARRAY.write().unwrap();
-        let value = arr.map.get_mut(&self.0).unwrap();
-
-        let mut ctx = value.store.as_context_mut();
-        {
-            let v = RwLock::new(unsafe {
-                std::mem::transmute::<
-                    wasmtime::StoreContextMut<'_, StoreState>,
-                    wasmtime::StoreContextMut<'_, StoreState>,
-                >(ctx.as_context_mut())
-            });
-            self.1 .0.write().unwrap().push(v);
-        }
-        let result = f(ctx);
-        self.1 .0.write().unwrap().pop();
-        result
+        let instance = registry_get(self.0);
+        let mut module = lock_instance(&instance);
+        f(module.store.as_context_mut())
     }
 
     fn with_module<T>(&self, f: impl FnOnce(&StoreContext<'_, StoreState>) -> T) -> T {
-        {
-            let stack = self.1 .0.read().unwrap();
-            if let Some(caller) = stack.last() {
-                return f(&caller.read().unwrap().as_context());
-            }
+        if let Some(ctx) = lent_store_context(self.0) {
+            let ctx = ctx.as_context();
+            return f(&ctx);
         }
-        let arr = ARRAY.read().unwrap();
-        let value = arr.map.get(&self.0).unwrap();
-        f(&value.store.as_context())
+        let instance = registry_get(self.0);
+        let module = lock_instance(&instance);
+        f(&module.store.as_context())
     }
 
     #[frb(sync)]
@@ -733,7 +865,7 @@ impl GrainWasmModuleId {
                 hf.param_types.iter().cloned().map(ValueType::from),
                 hf.result_types.iter().cloned().map(ValueType::from),
             ),
-            move |mut caller, params, results| {
+            move |caller, params, results| {
                 let mapped: Vec<WasmVal> = params
                     .iter()
                     .map(|a| WasmVal::from_val(a.clone()))
@@ -756,13 +888,11 @@ impl GrainWasmModuleId {
                     return Ok(());
                 }
 
-                Self::execute_function(
-                    caller.as_context_mut(),
-                    mapped,
-                    f,
-                    hf.function_id,
-                    results,
-                )?;
+                // Pass the `Caller` down explicitly. `execute_function` lends
+                // the store borrow to re-entrant call stubs only for the
+                // duration of the Dart callback, so no transmuted context ever
+                // outlives the call.
+                Self::execute_function(caller, mapped, f, hf.function_id, results)?;
                 Ok(())
             },
         );
@@ -772,24 +902,22 @@ impl GrainWasmModuleId {
     }
 
     fn execute_function(
-        caller: StoreContextMut<'_, StoreState>,
+        mut caller: Caller<'_, StoreState>,
         mapped: Vec<WasmVal>,
         f: WasmFunction,
         function_id: u32,
         results: &mut [Val],
     ) -> Result<()> {
         let inputs = vec![mapped].into_dart();
-        let stack = {
-            let stack = caller.data().stack.clone();
-            let v = RwLock::new(unsafe {
-                std::mem::transmute::<
-                    wasmtime::StoreContextMut<'_, StoreState>,
-                    wasmtime::StoreContextMut<'_, StoreState>,
-                >(caller)
-            });
-            stack.0.write().unwrap().push(v);
-            stack
-        };
+
+        // The Dart host callback may re-enter the store (it reads/writes guest
+        // memory through the exports). Wasmtime owns the store borrow behind
+        // this `Caller`, so lend a reborrow of it to those stubs for exactly
+        // this callback's duration; the guard clears it before returning.
+        // The reborrow must live in a local bound before the guard takes its
+        // address: taking `&mut` of a temporary would dangle immediately.
+        let mut ctx = caller.as_context_mut();
+        let _lent = current_module_id().map(|id| LendStoreGuard::install(id, &mut ctx));
 
         let output: Vec<WasmVal> = unsafe {
             let pointer = flutter_rust_bridge::for_generated::new_leak_box_ptr(inputs);
@@ -797,18 +925,12 @@ impl GrainWasmModuleId {
             pointer.drop_in_place();
             result.cst_decode()
         };
-        // TODO: use Drop for this
-        let last_caller = stack.0.write().unwrap().pop();
 
         if output.len() != results.len() {
             return Err(anyhow::anyhow!("Invalid output length"));
-        } else if last_caller.is_none() {
-            return Err(anyhow::anyhow!("CALLER_STACK is empty"));
         } else if output.is_empty() {
             return Ok(());
         }
-        // let last_caller = last_caller.unwrap();
-        // let mut caller = last_caller.write().unwrap();
         let mut outputs = output.into_iter();
         for value in results {
             *value = outputs.next().unwrap().to_val();
