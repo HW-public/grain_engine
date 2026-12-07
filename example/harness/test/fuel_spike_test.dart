@@ -2,17 +2,13 @@
 // docs/design/engine-v1-redesign.md §19 under `flutter test` on Windows with
 // the bundled native/windows-x64/grain_wasm_dart.dll.
 //
-// VERDICT (2026-12-07, re-run): fuel exhaustion ABORTS the process.
-//   `spin()` + fuel 100000 →
-//     thread '<unnamed>' panicked at panicking.rs:225:
-//     panic in a function that cannot unwind → "aborting." → exit 127
-//   Same in a plain `dart run` process (example/spikes/bin/s5_fuel_abort.dart),
-//   so this is the cdylib's forced panic=abort, not a flutter_test artifact.
-//   Root cause per §19.2: crate-type = ["staticlib", "cdylib"] forbids
-//   unwinding across the C ABI, so any internal panic! aborts.
-//
-// Therefore the verdict test CANNOT run in-process: it would kill the runner.
-// It is skipped here; the reproducible evidence is s5_fuel_abort.dart.
+// VERDICT (corrected 2026-12-07): fuel exhaustion is a CATCHABLE trap.
+//   Historical: with stock wasmtime 14 the same call aborted the process with
+//   "panic in a function that cannot unwind". Root cause was NOT panic=abort
+//   but wasmtime 14's `extern "C"` libcall impls on Windows: the SEH unwind
+//   raised by `longjmp` crossed a nounwind frame and modern rustc aborted.
+//   Fix: vendor/wasmtime-runtime declares those frames `extern "C-unwind"`.
+//   Repro both ways with example/spikes/bin/s5_fuel_abort.dart.
 //
 // Run: cd example/harness && flutter test test/fuel_spike_test.dart
 // Fixture: pdk/rust panic_test.wasm (spin/panic/add exports), prebuilt at
@@ -53,15 +49,33 @@ void main() {
     print('[spike] panic() threw: $caught');
   });
 
-  // Deliberately skipped: this scenario aborts the process (see file header).
-  // Reproduce out-of-process with example/spikes/bin/s5_fuel_abort.dart.
-  test(
-    'VERDICT: spin() + fuel exhaustion aborts the process',
-    () async {
-      fail('unreachable: skipped — see s5_fuel_abort.dart for the evidence');
-    },
-    skip:
-        'fuel exhaustion aborts (cdylib panic=abort); '
-        'run example/spikes/bin/s5_fuel_abort.dart for evidence',
-  );
+  // VERDICT (corrected 2026-12-07 with the vendored wasmtime-runtime patch):
+  // fuel exhaustion is a normal catchable trap, NOT an abort. The earlier
+  // "aborts the process" verdict was the wasmtime 14 `extern "C"` libcall bug
+  // on Windows (SEH unwind crossing a nounwind frame), fixed by declaring the
+  // libcall frame `extern "C-unwind"` in vendor/wasmtime-runtime.
+  test('VERDICT: spin() + fuel exhaustion is a catchable trap', () async {
+    final plugin = await GrainPlugin.instantiate(
+      _wasmPath,
+      consumeFuel: true,
+      fuelAmount: 100000,
+    );
+    addTearDown(plugin.dispose);
+    final spin = plugin.export('spin');
+    expect(spin, isNotNull);
+    final sw = Stopwatch()..start();
+    Object? caught;
+    try {
+      spin!([...const <Object?>[]]);
+    } catch (e) {
+      caught = e;
+    }
+    sw.stop();
+    expect(caught, isNotNull, reason: 'fuel exhaustion must trap');
+    expect(sw.elapsed.inSeconds, lessThan(10));
+    // Process is alive: a fresh instance works.
+    final fresh = await GrainPlugin.instantiate(_wasmPath);
+    expect(fresh.export('add')!([40, 2]).first, 42);
+    fresh.dispose();
+  }, timeout: const Timeout(Duration(seconds: 60)));
 }
