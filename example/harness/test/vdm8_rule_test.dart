@@ -70,6 +70,14 @@ String _watchHtml(String url) =>
     '<html><body><script>var player_aaaa='
     '{"flag":"1","encrypt":0,"url":"$url","parse":0};</script></body></html>';
 
+/// 真实站点形状：player_aaaa 内含嵌套对象 `vod_data`，且字符串值里有花括号。
+/// 曾用非贪婪正则 `\{.*?\}` 时会在内层 `}` 处截断（840 字节 vs 真实 1090），
+/// jsonDecode 失败 → watch 全部候选失效。balancedJson 修复后应能取全。
+String _nestedWatchHtml(String url) =>
+    '<html><body><script>var player_aaaa='
+    '{"flag":"1","from":"ffzy","vod_data":{"sid":2,"note":"a}b{c"},'
+    '"url":"$url","parse":0};</script></body></html>';
+
 GrainHttpResponse _resp(String body) => GrainHttpResponse(
   statusCode: 200,
   headers: const {'content-type': 'text/html'},
@@ -205,6 +213,23 @@ void main() {
       expect(urls, [episode]);
     },
   );
+
+  test('watch: nested player_aaaa (real page shape) still extracts', () async {
+    final source = _source((url, headers) async {
+      return _resp(_nestedWatchHtml('https://cdn.ppqrrs.com/hls/9/index.m3u8'));
+    });
+    addTearDown(source.dispose);
+
+    // 回归：非贪婪正则会截断在内层 }，balancedJson 才能取到完整对象。
+    final watch =
+        jsonDecode(
+              await source.callWatch(
+                'https://www.vdm8.com/vod/play/id/gjqt/sid/2/nid/1.html',
+              ),
+            )
+            as Map;
+    expect(watch['url'], 'https://cdn.ppqrrs.com/hls/9/index.m3u8');
+  });
 
   test('watch: fallback walks sid range until acceptIf passes', () async {
     final urls = <String>[];

@@ -488,4 +488,99 @@ void main() {
       throwsA(isA<DocWorkerException>().having((e) => e.code, 'code', 'abi')),
     );
   });
+
+  // -------------------------------------------------------------------------
+  // balancedJson：字符串感知的括号平衡提取（open-issues #25）
+  // -------------------------------------------------------------------------
+  group('balancedJson', () {
+    test('extracts a flat object after a var prefix', () async {
+      final out = await DocWorker.instance.balancedJson(
+        'var player_aaaa={"url":"x"};',
+      );
+      expect(out, '{"url":"x"}');
+    });
+
+    test('extracts nested objects up to the outermost close', () async {
+      expect(
+        await DocWorker.instance.balancedJson('x={"a":{"b":1}};'),
+        '{"a":{"b":1}}',
+      );
+    });
+
+    test(
+      'ignores braces inside a string value (regex truncates here)',
+      () async {
+        const input = 'var d = {"a":"{not a brace}","b":2};';
+        // 对照：regex 版本会在第一个 `}` 处提前结束。
+        expect(
+          await DocWorker.instance.regex(input, r'\{.*?\}'),
+          '{"a":"{not a brace}',
+        );
+        expect(
+          await DocWorker.instance.balancedJson(input),
+          input.substring(input.indexOf('{'), input.lastIndexOf('}') + 1),
+        );
+      },
+    );
+
+    test('handles escaped quotes inside string values', () async {
+      const input = r'var g = {"a":"he said \"}\""};';
+      expect(
+        await DocWorker.instance.balancedJson(input),
+        r'{"a":"he said \"}\""}',
+      );
+    });
+
+    test('returns null when no object is present', () async {
+      expect(await DocWorker.instance.balancedJson('no json here'), isNull);
+      // 只有开括号、到结尾仍未平衡。
+      expect(await DocWorker.instance.balancedJson('x = {"a":1'), isNull);
+    });
+
+    test('returns null when the object exceeds maxLength', () async {
+      final big = '{"k":"${'a' * 500}"}';
+      expect(
+        await DocWorker.instance.balancedJson(big, maxLength: 100),
+        isNull,
+        reason: 'result is ${big.length} chars, above the 100 limit',
+      );
+      expect(
+        await DocWorker.instance.balancedJson(big, maxLength: big.length),
+        big,
+      );
+    });
+
+    test('marker and from position the scan past a prefix', () async {
+      const input = 'prefix {"junk":1} mid app.init = {"ok":true}; tail';
+      expect(
+        await DocWorker.instance.balancedJson(input),
+        '{"junk":1}',
+        reason: 'default starts at the first open brace',
+      );
+      expect(
+        await DocWorker.instance.balancedJson(input, marker: 'app.init = '),
+        '{"ok":true}',
+      );
+      final at = input.indexOf('app.init');
+      expect(
+        await DocWorker.instance.balancedJson(input, from: at),
+        '{"ok":true}',
+      );
+      expect(
+        await DocWorker.instance.balancedJson(input, marker: 'missing-marker'),
+        isNull,
+      );
+    });
+
+    test('rejects invalid arguments with abi', () async {
+      await expectLater(
+        DocWorker.instance.balancedJson('{}', open: '{{'),
+        throwsA(isA<DocWorkerException>().having((e) => e.code, 'code', 'abi')),
+      );
+      await expectLater(
+        DocWorker.instance.balancedJson('{}', maxLength: 0),
+        throwsA(isA<DocWorkerException>().having((e) => e.code, 'code', 'abi')),
+      );
+    });
+  });
 }

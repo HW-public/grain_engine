@@ -193,6 +193,179 @@ void main() {
     source.dispose();
   });
 
+  test(
+    'episodes firstOfField/dedupeBy: sid 1 only, duplicate urls dropped',
+    () async {
+      const html = '''<html><body>
+      <h1>剧名</h1>
+      <div class="eps">
+        <a class="ep" data-sid="1" href="/play/1/1">第01集</a>
+        <a class="ep" data-sid="1" href="/play/1/2">第02集</a>
+        <a class="ep" data-sid="2" href="/play/2/1">第01集</a>
+        <a class="ep" data-sid="2" href="/play/2/2">第02集</a>
+        <a class="ep" data-sid="1" href="/play/1/2">第02集</a>
+        <a class="ep" data-sid="3" href="/play/3/1">第01集</a>
+      </div>
+    </body></html>''';
+
+      Map<String, dynamic> rule(Map<String, dynamic> episodes) => {
+        'schema': 1,
+        'id': 'eps.test',
+        'base': 'https://eps.test',
+        'detail': {
+          'url': '{url}',
+          'title': {'sel': 'h1', 'text': true},
+          'episodes': {
+            'items': 'a.ep',
+            'fields': {
+              'title': {'text': true},
+              'url': {'attr': 'href', 'absolute': true},
+              'sid': {'attr': 'data-sid'},
+            },
+            ...episodes,
+          },
+        },
+      };
+
+      Future<List<dynamic>> episodesOf(Map<String, dynamic> episodes) async {
+        final source = RuleSource.fromMap(
+          rule(episodes),
+          request: (url, method, headers, body) async => _resp(html),
+        );
+        addTearDown(source.dispose);
+        final detail = jsonDecode(await source.callDetail('1')) as Map;
+        return detail['episodes'] as List;
+      }
+
+      // 默认关闭：既有规则行为不变，全部 6 行原样返回。
+      expect(await episodesOf(const {}), hasLength(6));
+
+      // firstOfField：只保留首个出现的 sid=1。
+      final firstOf = await episodesOf({'firstOfField': 'sid'});
+      expect(firstOf, hasLength(3));
+      expect(firstOf.map((e) => e['sid']), ['1', '1', '1']);
+
+      // dedupeBy：按 url 保序去重（sid 1 重复的第 2 集被丢弃）。
+      final deduped = await episodesOf({'dedupeBy': 'url'});
+      expect(deduped, hasLength(5));
+      expect(deduped.map((e) => e['url']), [
+        'https://eps.test/play/1/1',
+        'https://eps.test/play/1/2',
+        'https://eps.test/play/2/1',
+        'https://eps.test/play/2/2',
+        'https://eps.test/play/3/1',
+      ]);
+
+      // 组合：先线路过滤再去重，结果与 vdm8 期望一致。
+      final both = await episodesOf({'firstOfField': 'sid', 'dedupeBy': 'url'});
+      expect(both, hasLength(2));
+      expect(both.map((e) => e['url']), [
+        'https://eps.test/play/1/1',
+        'https://eps.test/play/1/2',
+      ]);
+    },
+  );
+
+  test('rejects malformed episodes firstOfField/dedupeBy at load time', () {
+    Map<String, dynamic> rule(Object? episodes) => {
+      'schema': 1,
+      'id': 'eps.bad',
+      'base': 'https://eps.bad',
+      'detail': {'url': '/d/{id}', 'episodes': episodes},
+    };
+    Map<String, dynamic> episodes(Map<String, dynamic> extra) => {
+      'items': 'a.ep',
+      'fields': {
+        'url': {'attr': 'href'},
+      },
+      ...extra,
+    };
+
+    // 值必须是字符串。
+    expect(
+      () => RuleSource.fromMap(rule(episodes({'firstOfField': 1}))),
+      throwsA(isA<AbiError>()),
+    );
+    // 必须引用 episodes.fields 中已存在的字段。
+    expect(
+      () => RuleSource.fromMap(rule(episodes({'dedupeBy': 'nope'}))),
+      throwsA(isA<AbiError>()),
+    );
+    // 合法形态可装载。
+    expect(
+      () => RuleSource.fromMap(
+        rule(episodes({'dedupeBy': 'url', 'firstOfField': 'url'})),
+      ),
+      returnsNormally,
+    );
+  });
+
+  test(
+    'reload(): swaps valid rule, keeps old on invalid/missing source',
+    () async {
+      final dir = Directory.systemTemp.createTempSync('grain_rule_reload');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final file = File('${dir.path}/rule.json');
+
+      Map<String, dynamic> rule(String name) => {
+        'schema': 1,
+        'id': 'reload.test',
+        'name': name,
+        'base': 'https://reload.test',
+        'list': {'url': '/list', 'parser': 'maccms:list'},
+      };
+
+      file.writeAsStringSync(jsonEncode(rule('v1')));
+      final source = await RuleSource.load(file.path);
+      addTearDown(source.dispose);
+      expect(source.name, 'v1');
+      expect((jsonDecode(source.metadata) as Map)['name'], 'v1');
+
+      // 合法的新版本：name 切换，metadata 同步。
+      file.writeAsStringSync(jsonEncode(rule('v2')));
+      expect(await source.reload(), isTrue);
+      expect(source.name, 'v2');
+      expect((jsonDecode(source.metadata) as Map)['name'], 'v2');
+
+      // 无效 JSON：reload 返回 false，旧规则继续服务。
+      file.writeAsStringSync('{not json');
+      expect(await source.reload(), isFalse);
+      expect(source.name, 'v2');
+
+      // schema 不合法同样拒绝。
+      file.writeAsStringSync(jsonEncode({...rule('v3'), 'schema': 2}));
+      expect(await source.reload(), isFalse);
+      expect(source.name, 'v2');
+
+      // 文件缺失：不抛异常，返回 false。
+      file.deleteSync();
+      expect(await source.reload(), isFalse);
+      expect(source.name, 'v2');
+    },
+  );
+
+  test('reload() on pathless sources returns false', () async {
+    final source = RuleSource.fromMap({
+      'schema': 1,
+      'id': 'nopath.test',
+      'base': 'https://nopath.test',
+      'watch': {'direct': true},
+    });
+    addTearDown(source.dispose);
+    expect(await source.reload(), isFalse);
+
+    final fromText = RuleSource.fromJsonText(
+      jsonEncode({
+        'schema': 1,
+        'id': 'nopath2.test',
+        'base': 'https://nopath2.test',
+        'watch': {'direct': true},
+      }),
+    );
+    addTearDown(fromText.dispose);
+    expect(await fromText.reload(), isFalse);
+  });
+
   test('field fallback list (||) picks first non-empty value', () async {
     const html = '''<html><body>
       <div class="item"><img data-original="/a.jpg"><span class="t">One</span></div>
@@ -262,6 +435,31 @@ void main() {
     expect(watch['headers'], {'Referer': 'https://watch.test/'});
     // {url} 原样替换，不做 URL 编码。
     expect(requested, ['https://watch.test/play/1.html']);
+    source.dispose();
+  });
+
+  test('watch pipeline: balancedJson handles braces inside strings', () async {
+    // 字符串值里含花括号：regex 的 \{.*?\} 会截断，balancedJson 能取全。
+    const page =
+        '<html><script>var player_aaaa='
+        '{"url":"https://cdn.example.com/v/1.m3u8","note":"a}b{c"};</script></html>';
+    final source = RuleSource.fromMap({
+      'schema': 1,
+      'id': 'balanced.test',
+      'base': 'https://balanced.test',
+      'watch': {
+        'url': '{url}',
+        'extract': [
+          {'type': 'balancedJson', 'marker': 'player_aaaa='},
+          {'type': 'json', 'path': r'$.url'},
+        ],
+        'acceptIf': r'url =~ \.m3u8',
+      },
+    }, request: (url, method, headers, body) async => _resp(page));
+
+    final watch =
+        jsonDecode(await source.callWatch('https://balanced.test/p/1')) as Map;
+    expect(watch['url'], 'https://cdn.example.com/v/1.m3u8');
     source.dispose();
   });
 
