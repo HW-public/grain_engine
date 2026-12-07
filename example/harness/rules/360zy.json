@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "id": "360zy.com",
+  "name": "360资源",
+  "version": "v0.0.2",
+  "type": "bangumi",
+  "package": "360zy.com",
+  "lang": "zh-cn",
+  "nsfw": false,
+  "base": "https://360zy.net",
+  "headers": {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36"
+  },
+  "list": {
+    "url": "/api.php/provide/vod?ac=detail&pg={page}",
+    "parser": "maccms:list"
+  },
+  "search": {
+    "url": "/api.php/provide/vod?ac=detail&wd={keyword}&pg=1",
+    "parser": "maccms:list"
+  },
+  "detail": {
+    "url": "/api.php/provide/vod?ac=detail&ids={id}",
+    "parser": "maccms:detail"
+  },
+  "watch": {
+    "direct": true
+  }
+}

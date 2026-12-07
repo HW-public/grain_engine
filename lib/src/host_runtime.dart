@@ -13,6 +13,7 @@ import 'wasm_binary.dart';
 import 'doc_worker.dart';
 import 'exceptions.dart';
 import 'native_bootstrap.dart';
+import 'source_provider.dart';
 
 /// ABI v0.2 — 权威文档为 `docs/abi.md`（v0 差异见文档「v0 → v0.1」节）。
 ///
@@ -61,7 +62,7 @@ import 'native_bootstrap.dart';
 /// take_result 被 poll 一次，Pending 时 guest 调 grain_event_wait 同步取结果：
 /// 宿主把已完成 Future 的响应写进 guest 申请的 buf；未完成返回 0。真正的
 /// 异步推进在宿主 pump：take_result 返 0 且无错误时 await 已登记的未来再重试。
-class GrainPlugin {
+class GrainPlugin implements SourceProvider {
   GrainPlugin._({
     required this.name,
     required this.module,
@@ -77,12 +78,14 @@ class GrainPlugin {
     _http = GrainHttpClient(allowedHosts: allowedHosts);
   }
 
+  @override
   final String name;
   final WasmModule module;
   final WasmInstance instance;
   final WasmMemory memory;
 
   /// 元数据（custom section "grain.metadata" 优先，其次 metadata_json）。
+  @override
   final String metadata;
   final Map<String, WasmFunction> _functions;
 
@@ -383,6 +386,7 @@ class GrainPlugin {
 
   /// Calls guest `latest(page)` and pumps until the guest handle resolves.
   /// [timeout] 为泵的总预算（默认 30s），超时抛 [TimeoutError]。
+  @override
   Future<String> callLatest(int page, {Duration? timeout}) async {
     final fn = _functions['latest'];
     if (fn == null) {
@@ -435,16 +439,19 @@ class GrainPlugin {
   }
 
   /// Calls guest `search(kw)` and pumps until the guest handle resolves.
+  @override
   Future<String> callSearch(String keyword, {Duration? timeout}) =>
       _callWithCString('search', keyword, timeout: timeout);
 
   /// Calls guest `detail(url)` and pumps until the guest handle resolves.
   /// 可选导出：插件未实现时抛 [AbiError]。
+  @override
   Future<String> callDetail(String url, {Duration? timeout}) =>
       _callWithCString('detail', url, timeout: timeout);
 
   /// Calls guest `watch(url)` and pumps until the guest handle resolves.
   /// 可选导出：插件未实现时抛 [AbiError]。
+  @override
   Future<String> callWatch(String url, {Duration? timeout}) =>
       _callWithCString('watch', url, timeout: timeout);
 
@@ -836,6 +843,7 @@ class GrainPlugin {
   /// 释放宿主与 guest 资源：关闭 HTTP 连接池、清空未消费的宿主结果表、
   /// 释放本实例在 Worker 内打开的文档，再销毁 wasm 实例。幂等——重复调用
   /// 直接返回。
+  @override
   void dispose() {
     if (_disposed) return;
     _disposed = true;

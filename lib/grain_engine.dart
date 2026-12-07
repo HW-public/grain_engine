@@ -17,3 +17,6 @@ export 'src/plugin_loader.dart';
 export 'src/exceptions.dart';
 export 'src/doc_worker.dart';
 export 'src/stdlib/maccms.dart';
+export 'src/source_provider.dart';
+export 'src/rules/rule_source.dart';
+export 'src/http/grain_http_client.dart';
