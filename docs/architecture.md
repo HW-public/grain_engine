@@ -180,7 +180,7 @@ MacCMS 系占比必须用**站点抽样统计**确定，不得拍脑袋——`ru
 | 阶段 | 内容 | 验收 |
 |---|---|---|
 | **M0** | 三个 spike | 有实测数字，可定参数 |
-| **M1** | 底座：`doc.open/extract`、GBK、session、json/正则，挂在 event_wait 桥上。**Step 1–3 已完成**（doc.\* 提取、GBK/cookie/逐跳重定向、`maccms:*` 标准库），契约见 `docs/m1-contract.md`；Step 4 规则解释器待做 | PDK 暴露 API；dushe3 解析改写后行数降 ≥30% 且行为不变（迁移待做，A1 已由 harness fixture 验证） |
+| **M1** | 底座：`doc.open/extract`、GBK、session、json/正则，挂在 event_wait 桥上。**Step 1–3 已完成**（doc.\* 提取、GBK/cookie/逐跳重定向、`maccms:*` 标准库）；**Step 4a 最小规则引擎已完成**（`RuleSource`，schema 见 `docs/rule-schema.md`），4b 的 fallback/`||`/正则待做 | PDK 暴露 API；dushe3 解析改写后行数降 ≥30% 且行为不变（迁移待做，A1 已由 harness fixture 验证） |
 | **M2** | 规则解释器 + `maccms.*`；360zy 规则化 | 360zy 规则版与 TS 插件输出**逐字段一致** |
 | **M3** | vdm8 规则化（含 fallback） | 与 TS 插件输出一致；watch 直链 HTTP 200 |
 | **M4** | 统一 cap 注册表 + 权限；旧 import 映射 | 3 个存量插件零改动可跑 |
