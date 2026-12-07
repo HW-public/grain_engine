@@ -9,6 +9,7 @@ import 'package:grain_engine/src/grain_wasm/grain_wasm.dart';
 import 'package:xpath_selector_html_parser/xpath_selector_html_parser.dart';
 
 import 'wasm_binary.dart';
+import 'doc_worker.dart';
 import 'exceptions.dart';
 import 'native_bootstrap.dart';
 
@@ -92,6 +93,9 @@ class GrainPlugin {
   /// host handle 空间，取值 (0, 0x4000_0000) 与 guest task handle 区分。
   final Map<int, _HostResult> _hostResults = {};
   int _nextHostHandle = 1;
+
+  /// 本实例打开过、尚未关闭的 docId（契约 §3：dispose 必须全部释放）。
+  final Set<int> _docIds = {};
 
   static const int guestHandleBase = 0x40000000;
 
@@ -191,6 +195,31 @@ class GrainPlugin {
         (int handle, int bufPtr, int bufCap) =>
             plugin._eventWait(handle, bufPtr, bufCap),
         params: const [ValueTy.i32, ValueTy.i32, ValueTy.i32],
+        results: const [ValueTy.i32],
+      ),
+    );
+    addImportIfDeclared(
+      'grain_doc_open',
+      WasmFunction(
+        (int htmlPtr, int htmlLen) => plugin._docOpen(htmlPtr, htmlLen),
+        params: const [ValueTy.i32, ValueTy.i32],
+        results: const [ValueTy.i32],
+      ),
+    );
+    addImportIfDeclared(
+      'grain_doc_extract',
+      WasmFunction(
+        (int docId, int reqPtr, int reqLen) =>
+            plugin._docExtract(docId, reqPtr, reqLen),
+        params: const [ValueTy.i32, ValueTy.i32, ValueTy.i32],
+        results: const [ValueTy.i32],
+      ),
+    );
+    addImportIfDeclared(
+      'grain_doc_close',
+      WasmFunction(
+        (int docId) => plugin._docClose(docId),
+        params: const [ValueTy.i32],
         results: const [ValueTy.i32],
       ),
     );
@@ -593,6 +622,151 @@ class GrainPlugin {
     }
   }
 
+  /// `grain_doc_open(html_ptr, html_len)` → 异步交给 Worker isolate 解析。
+  int _docOpen(int htmlPtr, int htmlLen) {
+    try {
+      final bytes = readBytes(htmlPtr, htmlLen);
+      // 契约 §0：M1-Step1 只保证合法 UTF-8；畸形字节宽松解码而非抛错。
+      final html = utf8.decode(bytes, allowMalformed: true);
+      final handle = _registerHostResult();
+      if (handle == null) return _tableFull();
+      unawaited(_runDocOpen(_hostResults[handle]!, html, htmlLen));
+      return handle;
+    } catch (e) {
+      _record(3, 'doc open read failed', error: e);
+      return _completeSync(
+        jsonEncode({'code': 'abi', 'message': 'invalid html buffer: $e'}),
+      );
+    }
+  }
+
+  Future<void> _runDocOpen(_HostResult result, String html, int byteLen) async {
+    try {
+      final docId = await DocWorker.instance.open(html);
+      if (_disposed) {
+        // dispose 已释放过归属集合：迟到的 open 结果直接回收，避免泄漏。
+        unawaited(_runDocClose(docId));
+        result.complete(
+          jsonEncode({'code': 'abi', 'message': 'plugin disposed'}),
+        );
+        return;
+      }
+      _docIds.add(docId);
+      result.complete(jsonEncode({'docId': docId, 'bytes': byteLen}));
+    } on DocLimitException catch (e) {
+      _record(2, 'doc open limit: ${e.message}');
+      result.complete(jsonEncode({'code': 'fuel', 'message': e.message}));
+    } on DocWorkerException catch (e) {
+      _record(2, 'doc open rejected: ${e.message}');
+      result.complete(jsonEncode({'code': e.code, 'message': e.message}));
+    } catch (e) {
+      _record(3, 'doc open failed', error: e);
+      result.complete(jsonEncode({'code': 'abi', 'message': 'doc open: $e'}));
+    }
+  }
+
+  /// `grain_doc_extract(doc_id, req_ptr, req_len)` → Worker 上执行提取。
+  int _docExtract(int docId, int reqPtr, int reqLen) {
+    try {
+      final reqJson = readStr(reqPtr, reqLen);
+      final handle = _registerHostResult();
+      if (handle == null) return _tableFull();
+      unawaited(_runDocExtract(_hostResults[handle]!, docId, reqJson));
+      return handle;
+    } catch (e) {
+      _record(3, 'doc extract request decode failed', error: e);
+      return _completeSync(
+        jsonEncode({'code': 'abi', 'message': 'invalid request: $e'}),
+      );
+    }
+  }
+
+  Future<void> _runDocExtract(
+    _HostResult result,
+    int docId,
+    String reqJson,
+  ) async {
+    try {
+      if (!_docIds.contains(docId)) {
+        result.complete(
+          jsonEncode({
+            'code': 'abi',
+            'message': 'docId $docId not opened by this plugin',
+          }),
+        );
+        return;
+      }
+      final decoded = jsonDecode(reqJson);
+      if (decoded is! Map<String, dynamic>) {
+        result.complete(
+          jsonEncode({'code': 'abi', 'message': 'request must be an object'}),
+        );
+        return;
+      }
+      final response = await DocWorker.instance.extract(docId, decoded);
+      result.complete(jsonEncode({'rows': response['rows'] ?? const []}));
+    } on DocLimitException catch (e) {
+      _record(2, 'doc extract limit: ${e.message}');
+      result.complete(jsonEncode({'code': 'fuel', 'message': e.message}));
+    } on DocWorkerException catch (e) {
+      _record(2, 'doc extract rejected: ${e.message}');
+      result.complete(jsonEncode({'code': e.code, 'message': e.message}));
+    } catch (e) {
+      _record(3, 'doc extract failed', error: e);
+      result.complete(
+        jsonEncode({'code': 'abi', 'message': 'doc extract: $e'}),
+      );
+    }
+  }
+
+  /// `grain_doc_close(doc_id)` → 释放 Worker 侧 DOM。
+  int _docClose(int docId) {
+    try {
+      if (!_docIds.contains(docId)) {
+        return _completeSync(
+          jsonEncode({
+            'code': 'abi',
+            'message': 'docId $docId not opened by this plugin',
+          }),
+        );
+      }
+      // 先移除归属再异步 close：释放是生命周期收尾，Worker 侧异常只记日志。
+      _docIds.remove(docId);
+      unawaited(_runDocClose(docId));
+      return _completeSync('{"ok":true}');
+    } catch (e) {
+      _record(3, 'doc close failed', error: e);
+      return _completeSync(jsonEncode({'code': 'abi', 'message': '$e'}));
+    }
+  }
+
+  Future<void> _runDocClose(int docId) async {
+    try {
+      await DocWorker.instance.close(docId);
+    } catch (e) {
+      _record(3, 'doc close failed on worker (docId $docId)', error: e);
+    }
+  }
+
+  /// 登记一个新的 host handle，返回其编号；结果表打满返回 null。
+  int? _registerHostResult() {
+    if (_hostResults.length >= maxPendingHostResults) {
+      _record(2, 'host result table full, rejecting doc request');
+      return null;
+    }
+    final handle = _nextHostHandle++;
+    assert(handle < guestHandleBase);
+    _hostResults[handle] = _HostResult();
+    return handle;
+  }
+
+  int _tableFull() => _completeSync(
+    jsonEncode({
+      'code': 'fuel',
+      'message': 'host result table full (cap $maxPendingHostResults)',
+    }),
+  );
+
   int _xpathQuery(int htmlPtr, int htmlLen, int xpathPtr, int xpathLen) {
     final handle = _nextHostHandle++;
     final result = _HostResult();
@@ -673,14 +847,33 @@ class GrainPlugin {
 
   bool _disposed = false;
 
-  /// 释放宿主与 guest 资源：关闭 Dio 连接池、清空未消费的宿主结果表，
-  /// 再销毁 wasm 实例。幂等——重复调用直接返回。
+  /// 释放宿主与 guest 资源：关闭 Dio 连接池、清空未消费的宿主结果表、
+  /// 释放本实例在 Worker 内打开的文档，再销毁 wasm 实例。幂等——重复调用
+  /// 直接返回。
   void dispose() {
     if (_disposed) return;
     _disposed = true;
     _dio.close(force: true);
     _hostResults.clear();
+    _releaseDocs();
     instance.dispose();
+  }
+
+  /// 契约 §3：dispose 必须关闭本实例打开过的全部 doc（防 Worker 侧 DOM 泄漏）。
+  /// 失败只记日志：dispose 不抛异常。
+  void _releaseDocs() {
+    if (_docIds.isEmpty) return;
+    final ids = Set<int>.of(_docIds);
+    _docIds.clear();
+    unawaited(_releaseDocsAsync(ids));
+  }
+
+  Future<void> _releaseDocsAsync(Set<int> ids) async {
+    try {
+      await DocWorker.instance.releasePluginDocs(ids);
+    } catch (e) {
+      _record(3, 'doc release on dispose failed', error: e);
+    }
   }
 }
 

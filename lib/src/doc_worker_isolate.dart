@@ -1,0 +1,157 @@
+/// Doc Worker isolate 入口：持有所有已解析的 `package:html` 文档，
+/// 在 Worker 内完成解析与选择器提取（架构 D2，主 isolate 不碰 DOM）。
+///
+/// 消息形状（由 `doc_worker.dart` 生成，内部协议，非 ABI 契约）：
+/// - 请求：`{"id": int, "op": "open"|"extract"|"close"|"closeMany"|"shutdown", ...}`
+/// - 成功：`{"id": int, "ok": true, "result": object}`
+/// - 失败：`{"id": int, "ok": false, "code": "abi"|"fuel", "message": String}`
+library;
+
+import 'dart:isolate';
+
+import 'package:html/dom.dart';
+import 'package:html/parser.dart' as html_parser;
+
+import 'doc_worker.dart';
+
+/// 异常转字符串：优先用 [Error.toString]，避免抛对象本身丢失信息。
+String errorOf(Object e) => e.toString();
+
+/// Worker 入口：isolate 启动后第一条消息必须是主 isolate 的 SendPort。
+///
+/// [firstDocId] 是本次 isolate 的 docId 起始值；Worker 被超时 kill 后重建时
+/// 由宿主传入「已用过的最大值 + 1」，保证 docId 在整个进程内单调、跨重建不复用
+/// （否则旧插件手里的陈旧 docId 可能指向新文档）。
+void docWorkerMain((SendPort, int) args) {
+  final (toHost, firstDocId) = args;
+  final inbox = ReceivePort();
+  // 契约 §3：docId 由 Worker 全局自增，跨插件唯一。
+  final docs = <int, Document>{};
+  var nextDocId = firstDocId;
+
+  toHost.send(<String, Object?>{'type': 'ready', 'port': inbox.sendPort});
+
+  void reply(int id, Map<String, Object?> result) {
+    toHost.send(<String, Object?>{'id': id, 'ok': true, 'result': result});
+  }
+
+  void replyError(int id, String code, String message) {
+    toHost.send(<String, Object?>{
+      'id': id,
+      'ok': false,
+      'code': code,
+      'message': message,
+    });
+  }
+
+  inbox.listen((Object? message) {
+    if (message is! Map) return;
+    final rawId = message['id'];
+    if (rawId is! int) return;
+    final id = rawId;
+
+    try {
+      switch (message['op']) {
+        case 'open':
+          final html = message['html'];
+          if (html is! String) {
+            replyError(id, 'abi', 'doc.open: html must be a string');
+            return;
+          }
+          // 契约 §1：上限在主机侧已按 UTF-8 字节拦截，这里兜底重复检查。
+          final byteLen = message['bytes'];
+          if (byteLen is int && byteLen > maxDocBytes) {
+            replyError(
+              id,
+              'fuel',
+              'doc.open: $byteLen bytes exceeds the $maxDocBytes byte limit',
+            );
+            return;
+          }
+          // 契约 §1/§3：同时打开的 doc 上限 8，第 9 个即 fuel。
+          if (docs.length >= maxOpenDocs) {
+            replyError(
+              id,
+              'fuel',
+              'doc.open: at most $maxOpenDocs documents may be open at once',
+            );
+            return;
+          }
+          final Document document;
+          try {
+            document = html_parser.parse(html);
+          } catch (e) {
+            replyError(id, 'abi', 'doc.open: parse failed: ${errorOf(e)}');
+            return;
+          }
+          final docId = nextDocId++;
+          docs[docId] = document;
+          reply(id, <String, Object?>{'docId': docId});
+
+        case 'extract':
+          final docId = message['docId'];
+          if (docId is! int) {
+            replyError(id, 'abi', 'doc.extract: docId must be an integer');
+            return;
+          }
+          final document = docs[docId];
+          if (document == null) {
+            // 契约 §3：doc.close 后再 extract 同 id → abi。
+            replyError(id, 'abi', 'doc.extract: docId $docId is not open');
+            return;
+          }
+          final request = message['request'];
+          if (request is! Map) {
+            replyError(id, 'abi', 'doc.extract: request must be an object');
+            return;
+          }
+          try {
+            reply(
+              id,
+              extractFromDocument(document, Map<String, dynamic>.from(request)),
+            );
+          } on DocWorkerException catch (e) {
+            replyError(id, e.code, e.message);
+          } on DocLimitException catch (e) {
+            replyError(id, e.code, e.message);
+          }
+
+        case 'close':
+          final docId = message['docId'];
+          if (docId is! int) {
+            replyError(id, 'abi', 'doc.close: docId must be an integer');
+            return;
+          }
+          // 契约 §1：docId 不存在 → abi。
+          if (docs.remove(docId) == null) {
+            replyError(id, 'abi', 'doc.close: docId $docId is not open');
+            return;
+          }
+          reply(id, <String, Object?>{'ok': true});
+
+        case 'closeMany':
+          final ids = message['ids'];
+          if (ids is! List) {
+            replyError(id, 'abi', 'doc.closeMany: ids must be a list');
+            return;
+          }
+          for (final docId in ids) {
+            if (docId is int) docs.remove(docId);
+          }
+          reply(id, <String, Object?>{'ok': true});
+
+        case 'shutdown':
+          docs.clear();
+          reply(id, <String, Object?>{'ok': true});
+          inbox.close();
+          Isolate.exit();
+
+        default:
+          replyError(id, 'abi', 'unknown doc worker op: ${message['op']}');
+      }
+    } catch (e) {
+      // 未预期异常不杀 Worker：回信封，让调用方拿到 code。
+      replyError(id, 'abi', 'doc worker: ${errorOf(e)}');
+    }
+  });
+}
