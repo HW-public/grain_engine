@@ -1228,6 +1228,16 @@ Rust 对 `cdylib`/`staticlib` **强制 panic=abort**（不允许 unwind 穿过 C
 - 或升级 wasmtime（新版可能把 `OutOfFuel` 改成不 panic 的路径）。
 - 这两条决定「fuel 是否永远不可用」，需单独 spike。
 
+> **S1-b 复验（2026-12-07）**：同一 DLL 复跑，`spin()` + fuel 100000 →
+> `panicked at panicking.rs:225: panic in a function that cannot unwind` →
+> **`aborting.`，进程退出码 127**。`flutter test`（`example/harness/test/fuel_spike_test.dart`）
+> 与纯 `dart run`（`example/spikes/bin/s5_fuel_abort.dart`）两条路径**结果一致**，
+> 证明这是 `crate-type` 强制 panic=abort，不是测试框架假象。同次复验中
+> `panic()`（wasm `unreachable`）仍是可捕获的 `AnyhowException`（内层 Trap）。
+> **结论：§19 判决成立且绕不开——wasmtime 后端只用 epoch、不启用 fuel；
+> wasmi/armv7 无可行时间中断。** 两个 spike 保留为可复跑证据
+> （verdict 用例默认 skip：abort 会杀死整个 runner）。
+
 ---
 
 ## 20. 第二轮 Architect：给出更小的修法（采纳）

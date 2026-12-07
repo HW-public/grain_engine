@@ -43,7 +43,6 @@
   "parser": "maccms:list"
 }
 ```
-
 `search` 同理，用 `{keyword}`；`maccms:list` 输出统一条目数组
 `{"title","url","cover","update"}`。
 
@@ -97,7 +96,7 @@
 
 ```jsonc
 "detail": {
-  "url": "/vod/detail/id/{id}.html",
+  "url": "{url}",                      // 原样打开 list/search 产出的 URL
   "container": "html",                 // 可选，单字段提取的行选择器
   "title": {"sel": "h1 a", "attr": "title"},
   "cover": {"sel": "img", "attr": "data-original", "absolute": true},
@@ -142,7 +141,7 @@
     {"type": "regex", "pattern": "player_aaaa=(\\{.*?\\})\\s*<"},
     {"type": "json", "path": "$.url"}   // 受限路径：$.a.b[0].c
   ],
-  "acceptIf": "url =~ \\.m3u8|\\.mp4",  // 可选；省略即接受
+  "acceptIf": {"pattern": "\\.m3u8|\\.mp4", "ignoreCase": true},  // 可选
   "fallback": {                         // 可选；多线路重试
     "mutate": "url",                    // 目前只支持 "url"
     "replace": [
@@ -159,13 +158,16 @@
 
 语义：
 
-- **extract 步骤**：`regex`（`pattern` 必填，`group` 缺省 1，无匹配即本候选失败）；
-  `json`（`path` 必须 `$` 开头，走不通即失败；非字符串值 JSON 编码后继续）。
+- **extract 步骤**：`regex`（`pattern` 必填，`group` 缺省 1，`ignoreCase`
+  可选缺省 false，无匹配即本候选失败）；`json`（`path` 必须 `$` 开头，
+  走不通即失败；非字符串值 JSON 编码后继续）。
   所有正则匹配/替换都在 DocWorker isolate 执行（5 s 硬超时），不在主 isolate。
-- **fallback**：对每个 `n ∈ range` 把 `replace` 逐条应用到原 URL 生成候选
-  （`with` 里 `{n}` 先替换、`$1` 分组引用照常生效）；候选去重后按序尝试，
-  单候选的网络/解析失败不终止后续候选。
-- **acceptIf**：只接受 `url =~ <regex>` 形式，`url` 指管线产出。
+  注意 Dart `RegExp` **不支持 `(?i)` 内联旗标**，大小写不敏感请用 `ignoreCase`。
+- **fallback**：先试**原始 URL**，再对每个 `n ∈ range` 把 `replace` 逐条应用到
+  原 URL 生成线路候选（`with` 里 `{n}` 先替换、`$1` 分组引用照常生效）；
+  候选去重保序后按序尝试，单候选的网络/解析失败不终止后续候选。
+- **acceptIf**：两种形态——字符串 `"url =~ <regex>"`，或对象
+  `{"pattern": "<regex>", "ignoreCase": true|false}`；`url` 指管线产出。
 - **result**：省略时返回 `{"url": <管线产出>}`；字符串值里 `{url}` 展开为
   当前候选、`{base}` 展开为 base。
 - 全部候选都被拒绝/失败 → `PluginLogicError`。
@@ -176,20 +178,28 @@
 |---|---|---|
 | `{page}` | list | URL 编码（数字无变化） |
 | `{keyword}` | search | URL 编码 |
-| `{id}` / `{url}` | detail | URL 编码 |
+| `{id}` | detail / search 等路径片段 | URL 编码 |
+| `{url}` | detail / watch（完整 URL 或站内路径） | **原样替换，永不编码** |
 | `{base}` | 任意 URL/头部 | 原样替换 |
+
+`{url}` 永远不编码，这样 list/search 产出的绝对 URL 可以直接喂给
+`callDetail` / `callWatch`（detail 写 `"url": "{url}"` 即可原样打开）。
 
 ## 暂不支持
 
-- `permissions.net` 的通配符与 scheme/port 三元组匹配
+- `permissions.net` 的通配符（如 `*.a.com`）
 - 规则热更新
 
 使用上述语法会在装载期或调用期报 `AbiError`，不会静默忽略。
 
 ## 安全与隔离
 
-- 每次请求的初始 URL 都经过 `allowedHosts`（`base` + `permissions.net` 的 host）；
-  重定向逐跳校验由 `GrainHttpClient` 完成。
+- 每次请求的初始 URL 与每个重定向跳转都经过权限校验，条目来自
+  `base` 的 host + `permissions.net`：
+  - 裸 host（如 `"a.com"`）：该 host 的**任意 scheme/port** 放行；
+  - 三元组（如 `"https://a.com:443"`）：必须 **scheme + host + port** 全匹配，
+    省略 port 时按 scheme 默认端口（80/443）钉死，`https://a.com` 不放行
+    `https://a.com:8443`。
 - HTML 解析与字段提取在 `DocWorker` isolate 中执行，页面上限 2 MB、
   同时打开文档数与 5 s 超时沿用 M1 契约。
 - 规则解释/网络编排目前在主 isolate；重 CPU 的 DOM 工作已全部移出。

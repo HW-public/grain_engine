@@ -181,8 +181,8 @@ MacCMS 系占比必须用**站点抽样统计**确定，不得拍脑袋——`ru
 |---|---|---|
 | **M0** | 三个 spike | 有实测数字，可定参数 |
 | **M1** | 底座：`doc.open/extract`、GBK、session、json/正则，挂在 event_wait 桥上。**Step 1–3 已完成**（doc.\* 提取、GBK/cookie/逐跳重定向、`maccms:*` 标准库）；**Step 4 规则引擎已完成**（`RuleSource`：4a 最小引擎 + 4b 的 watch 提取管线 / `fallback` 多线路 / `acceptIf` / 字段 `||` 回退，正则全在 DocWorker isolate 执行；schema 见 `docs/rule-schema.md`） | PDK 暴露 API；dushe3 解析改写后行数降 ≥30% 且行为不变（迁移待做，A1 已由 harness fixture 验证） |
-| **M2** | 规则解释器 + `maccms.*`；360zy 规则化 | 360zy 规则版与 TS 插件输出**逐字段一致** |
-| **M3** | vdm8 规则化（含 fallback） | 与 TS 插件输出一致；watch 直链 HTTP 200 |
+| **M2** | 规则解释器 + `maccms.*`；360zy 规则化 | 360zy 规则版与 TS 插件输出**逐字段一致**（✅ 规则版已完成，见 `example/harness/test/rule_source_test.dart`） |
+| **M3** | vdm8 规则化（含 fallback） | 与 TS 插件输出一致；watch 直链 HTTP 200（✅ 规则版 `example/harness/rules/vdm8.json` 已完成，7 项 fixture 测试通过；真实站点端到端待验） |
 | **M4** | 统一 cap 注册表 + 权限；旧 import 映射 | 3 个存量插件零改动可跑 |
 | **M5** | L0 加固（epoch / 锁） | v1 计划 AC1/AC2 |
 
@@ -254,3 +254,13 @@ Worker 内跑 len=60（正常会跑不可估量时间），200 ms 定时器后 `
 3. `:first-child` 可用，但语义脆弱；推荐用「取第一个」的显式字段选项。
 4. GBK 探测链路在 spike 里已实现（`common.dart: decodeHtml`）；M1 Step 2 已引入
    `enough_convert ^1.7.1`，并由响应解码与 HTTP session 测试验证 GBK 解码。
+   **真实站点验证（S4，2026-12-07）**：`example/spikes/bin/s4_gbk_live.dart` 实测
+   14 个站点，3 个真实 GBK 站（youth.cn / taiwan.cn / cnr.cn，均仅靠 `<meta>` 声明）
+   被正确检出并 0 乱码；2 个 UTF-8 控制组无 GBK 误判。unreachable：tibet.cn。
+   未覆盖 BOM / 严格 UTF-8 / GBK 兜底三步（无此类真实样本），仍由 codec 级测试覆盖。
+
+### S5 — fuel 耗尽的进程级行为（`s5_fuel_abort.dart` / `fuel_spike_test.dart`）
+
+复验 v1 计划 §19：`spin()` + fuel 100000 → Rust `panic in a function that cannot
+unwind` → **abort，exit 127**；`flutter test` 与 `dart run` 一致。证明 fuel 不能当
+超时兜底（详见 `docs/design/engine-v1-redesign.md` §19.5）。
