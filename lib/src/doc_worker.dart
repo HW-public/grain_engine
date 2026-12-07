@@ -75,6 +75,17 @@ abstract class DocWorker {
   /// 在 [docId] 上执行提取。请求/响应形状见契约 §2。
   Future<Map<String, dynamic>> extract(int docId, Map<String, dynamic> request);
 
+  /// 在 Worker 内执行一次正则匹配，返回指定分组；无匹配返回 null。
+  ///
+  /// 用于规则 `watch.extract`，避免灾难性回溯卡在主 isolate；
+  /// 超时沿用 5 s 并 kill/rebuild Worker。
+  Future<String?> regex(String input, String pattern, {int group = 1});
+
+  /// 在 Worker 内执行正则替换（替换串支持 `$1` 分组引用），返回替换后文本。
+  ///
+  /// 用于规则 `watch.fallback.replace`；与 [regex] 同理不在主 isolate 跑。
+  Future<String> regexReplace(String input, String pattern, String replacement);
+
   /// 释放文档。
   Future<void> close(int docId);
 
@@ -106,7 +117,7 @@ Map<String, dynamic> extractFromDocument(
   if (rawFields is! Map) {
     throw DocWorkerException('abi', 'request.fields must be an object');
   }
-  final fields = <String, _FieldRule>{};
+  final fields = <String, List<_FieldRule>>{};
   for (final entry in rawFields.entries) {
     final name = entry.key;
     if (name is! String || name.isEmpty) {
@@ -115,7 +126,7 @@ Map<String, dynamic> extractFromDocument(
         'request.fields keys must be non-empty strings',
       );
     }
-    fields[name] = _FieldRule.parse(name, entry.value);
+    fields[name] = _FieldRule.parseAll(name, entry.value);
   }
 
   final skip = _intOption(request, 'skip', 0);
@@ -216,6 +227,21 @@ class _FieldRule {
     required this.trim,
   });
 
+  /// 解析 `fields.<name>`：单个对象，或对象数组（`||` 回退，按序取第一个
+  /// 非空值）。数组必须非空，元素逐个走 [parse] 校验。
+  static List<_FieldRule> parseAll(String name, Object? raw) {
+    if (raw is List) {
+      if (raw.isEmpty) {
+        throw DocWorkerException(
+          'abi',
+          'fields.$name fallback list must not be empty',
+        );
+      }
+      return [for (final entry in raw) _FieldRule.parse(name, entry)];
+    }
+    return [_FieldRule.parse(name, raw)];
+  }
+
   factory _FieldRule.parse(String name, Object? raw) {
     if (raw is! Map) {
       throw DocWorkerException('abi', 'fields.$name must be an object');
@@ -268,8 +294,17 @@ class _FieldRule {
   final bool trim;
 }
 
-/// 取一个字段的值；取不到返回 null（调用方不写空键）。
-String? _extractField(Element row, _FieldRule rule, Uri? base) {
+/// 取一个字段的值；按序尝试回退规则，全部取不到返回 null（调用方不写空键）。
+String? _extractField(Element row, List<_FieldRule> rules, Uri? base) {
+  for (final rule in rules) {
+    final value = _extractFieldOne(row, rule, base);
+    if (value != null && value.isNotEmpty) return value;
+  }
+  return null;
+}
+
+/// 单条规则的取值；取不到返回 null。
+String? _extractFieldOne(Element row, _FieldRule rule, Uri? base) {
   var node = row;
   if (rule.sel.isNotEmpty) {
     final Element? found;
@@ -355,6 +390,37 @@ class _DocWorkerIsolateHost implements DocWorker {
     int docId,
     Map<String, dynamic> request,
   ) => _request({'op': 'extract', 'docId': docId, 'request': request});
+
+  @override
+  Future<String?> regex(String input, String pattern, {int group = 1}) async {
+    final result = await _request({
+      'op': 'regex',
+      'input': input,
+      'pattern': pattern,
+      'group': group,
+    });
+    final match = result['match'];
+    return match is String ? match : null;
+  }
+
+  @override
+  Future<String> regexReplace(
+    String input,
+    String pattern,
+    String replacement,
+  ) async {
+    final result = await _request({
+      'op': 'regexReplace',
+      'input': input,
+      'pattern': pattern,
+      'replacement': replacement,
+    });
+    final out = result['result'];
+    if (out is! String) {
+      throw DocWorkerException('abi', 'doc worker returned no replace result');
+    }
+    return out;
+  }
 
   @override
   Future<void> close(int docId) async {

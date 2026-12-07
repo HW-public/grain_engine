@@ -444,4 +444,35 @@ void main() {
         'needs a WASM plugin that calls grain_doc_open; '
         'dispose wiring covered by the releasePluginDocs test above',
   );
+
+  // -------------------------------------------------------------------------
+  // Step 4b：Worker 内正则（watch 管线底座）
+  // -------------------------------------------------------------------------
+  test('regex returns the requested group, null on miss', () async {
+    final match = await DocWorker.instance.regex(
+      'var player_aaaa={"url":"https://cdn/v.m3u8"};',
+      r'player_aaaa=(\{.*?\});',
+    );
+    expect(match, '{"url":"https://cdn/v.m3u8"}');
+
+    final whole = await DocWorker.instance.regex('abc123', r'\d+', group: 0);
+    expect(whole, '123');
+
+    final miss = await DocWorker.instance.regex('abc', r'\d+');
+    expect(miss, isNull);
+  });
+
+  test('regexReplace expands \$1 groups and reports bad patterns', () async {
+    final replaced = await DocWorker.instance.regexReplace(
+      'https://x.test/play/sid/1/nid/5.html',
+      r'/sid/(\d+)/',
+      '/sid/7/',
+    );
+    expect(replaced, 'https://x.test/play/sid/7/nid/5.html');
+
+    await expectLater(
+      DocWorker.instance.regexReplace('x', '(', 'y'),
+      throwsA(isA<DocWorkerException>().having((e) => e.code, 'code', 'abi')),
+    );
+  });
 }

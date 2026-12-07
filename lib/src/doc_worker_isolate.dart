@@ -116,6 +116,49 @@ void docWorkerMain((SendPort, int) args) {
             replyError(id, e.code, e.message);
           }
 
+        case 'regex':
+          final input = message['input'];
+          final pattern = message['pattern'];
+          final group = message['group'];
+          if (input is! String || pattern is! String || group is! int) {
+            replyError(id, 'abi', 'doc.regex: invalid arguments');
+            return;
+          }
+          try {
+            final re = RegExp(pattern, dotAll: true);
+            final match = re.firstMatch(input);
+            String? value;
+            if (match != null) {
+              if (group == 0 || group > match.groupCount) {
+                value = match.group(0);
+              } else {
+                value = match.group(group) ?? match.group(0);
+              }
+            }
+            reply(id, <String, Object?>{'match': value});
+          } catch (e) {
+            replyError(id, 'abi', 'doc.regex: invalid pattern: $e');
+          }
+
+        case 'regexReplace':
+          final input = message['input'];
+          final pattern = message['pattern'];
+          final replacement = message['replacement'];
+          if (input is! String ||
+              pattern is! String ||
+              replacement is! String) {
+            replyError(id, 'abi', 'doc.regexReplace: invalid arguments');
+            return;
+          }
+          try {
+            final re = RegExp(pattern, dotAll: true);
+            reply(id, <String, Object?>{
+              'result': input.replaceAll(re, replacement),
+            });
+          } catch (e) {
+            replyError(id, 'abi', 'doc.regexReplace: invalid pattern: $e');
+          }
+
         case 'close':
           final docId = message['docId'];
           if (docId is! int) {
