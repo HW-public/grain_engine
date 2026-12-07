@@ -57,7 +57,7 @@
 | AC2 | 死循环期间 Dart 事件循环仍响应 | 同一次调用并发跑一个 `Timer.periodic(16ms)`，断言 tick 数 > 50 |
 | AC3 | 解析 1.55 MB 播放页（实测 0.78 亿 fuel）在默认预算内完成 | harness 用真实形态大页面夹具，断言不 trap（PoW 已从 P0 移除，见 §12.1） |
 | AC4 | 声明 `abiVersion: 2` 的插件被 v1 宿主拒绝，错误码为 `abi` 且 message 含期望版本 | 构造一个假 metadata 的 wasm，`instantiate` 断言抛 `AbiError` |
-| AC5 | 插件声明 `permissions.net: ["https://a.com:443"]` 后请求 `http://a.com`（scheme 不符）与 `https://b.com` 均被拒 | 探针发两种请求，断言错误信封 `code: "fuel"` 且 message 含 `host not allowed` |
+| AC5 | 插件声明 `permissions.net: ["https://a.com:443"]` 后请求 `http://a.com`（scheme 不符）与 `https://b.com` 均被拒 | 探针发两种请求，断言错误信封 `code: "permission"` 且 message 含 `host not allowed`（2026-12-07 更正：旧文写 `fuel`，与冻结的 v1 五码表及实现不符） |
 | AC6 | 新增一个能力（`grain_now`）不改 `host_runtime.dart` 核心逻辑 | 仅注册表新增一行 + 测试通过 |
 | AC7 | `kill -9` 等价：中断后实例可 `dispose` 且进程不崩 | 中断后在 harness 里再装载一个新实例并调用成功 |
 | AC8 | 构建不再有 `cp`，且 feature/target 切换不改变绑定 | `grep -r "cp " native/runtime/*.sh` 无输出 **且** 两种后端生成的 `frb_generated.rs` 逐字节一致（grep 单条可被绕过，§16.6 A6） |

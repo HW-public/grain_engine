@@ -109,13 +109,19 @@
   future 捕获 `arg` 而非 `ptr`。
 - **验收**：宏生成代码快照测试；在 `grain_log` 前插一次 await 仍正确。
 
-### 12. `build_android.sh` 用 `cp` 覆盖源码（D5）
+### 12. `build_android.sh` 用 `cp` 覆盖源码（D5）— ✅ 已修
 
 - **位置**：`native/runtime/build_android.sh:24-39`
-- **现状**：`api.rs` 由 `cp api_wasmtime.rs` 生成；构建中断会留下
-  「错误后端的源码」，且 `api.rs` 与 `api_wasmtime.rs` 当前逐字节相同。
-- **改**：v1 计划 §16.1 的拆三 crate 方案；短期至少在脚本里加 `trap` 恢复，
-  并在 CI 校验 `api.rs` 与默认后端一致。
+- **现状（已消除）**：`api.rs` 曾由 `cp api_wasmtime.rs` 生成；构建中断会留下
+  「错误后端的源码」，且中断后等于静默回滚所有 api.rs 改动。
+- **已修**（2026-12-07）：删除 `src/api_wasmtime.rs`、`src/api_wasmi.rs` 与
+  `Cargo.wasmtime.toml`、`Cargo.wasmi.toml`；脚本不再改写源码，wasmi ABI 若不可
+  编则以退出码 2 明确拒绝。新增 `native/runtime/check_source_layout.sh` 守卫
+  （旧副本重新出现即失败），并在 `.github/workflows/rust.yaml` 增加 `runtime` job。
+- **顺带发现**：`Cargo.wasmtime.toml` 曾缺少 `[patch.crates-io]` 的 C-unwind
+  修复，因此旧 Android 构建连 trap 修复也一起丢失——这也是删除它的另一个理由。
+- **剩余**：拆三 crate（runtime-core / runtime-wasmtime / runtime-wasmi）仍随
+  wasmi 实现一起做；Android `.so` 需在 NDK 环境重编（见 `docs/engine-runtime.md`）。
 
 ---
 

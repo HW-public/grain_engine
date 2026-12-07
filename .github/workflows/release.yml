@@ -29,6 +29,39 @@ jobs:
             exit 1
           fi
 
+      - name: Verify bundled Windows dll matches native source
+        run: |
+          # 已提交的 native/windows-x64/grain_wasm_dart.dll 是预编译产物，
+          # 消费方直接使用、不会本地重编。native/runtime 的 Rust 源码改动后
+          # 忘记重编 dll，就会把旧运行时发出去（12-03 旧构建事故）。
+          #
+          # 判定（确定性、不依赖本机环境）：取「最后一次修改该 dll 的提交」，
+          # 若该提交之后 native/runtime 的源码或 Cargo 清单仍有 diff，说明
+          # dll 落后于源码，直接失败。
+          DLL=native/windows-x64/grain_wasm_dart.dll
+          if [ ! -f "$DLL" ]; then
+            echo "缺少 $DLL，发布产物无法运行" >&2
+            exit 1
+          fi
+          DLL_COMMIT=$(git log -1 --format=%H -- "$DLL")
+          if [ -z "$DLL_COMMIT" ]; then
+            echo "$DLL 未被 git 跟踪" >&2
+            exit 1
+          fi
+          echo "dll 最后更新于提交 $DLL_COMMIT"
+          if ! git diff --quiet "$DLL_COMMIT" HEAD -- \
+            native/runtime/src \
+            native/runtime/Cargo.toml \
+            native/runtime/Cargo.lock; then
+            echo "native/runtime 在 dll 之后有改动，dll 已过期：" >&2
+            git diff --stat "$DLL_COMMIT" HEAD -- \
+              native/runtime/src \
+              native/runtime/Cargo.toml \
+              native/runtime/Cargo.lock >&2
+            echo "请重编 dll 并提交（见 docs/engine-runtime.md）后再发版。" >&2
+            exit 1
+          fi
+
       - name: Package engine artifact
         run: bash tool/package_release.sh
 

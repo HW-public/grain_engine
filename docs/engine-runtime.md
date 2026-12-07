@@ -14,14 +14,12 @@ lib/                     # 宿主引擎（Dart）
 
 native/
 ├── runtime/                   # Rust 运行时（crate: grain_wasm_dart）
-│   ├── Cargo.toml             # 当前后端（由构建脚本切换）
-│   ├── Cargo.wasmtime.toml    # wasmtime 后端（arm64 / x86_64）
-│   ├── Cargo.wasmi.toml       # wasmi 后端（armeabi-v7a）
-│   ├── src/api.rs             # 当前 API 实现（随后端切换）
-│   ├── src/api_wasmtime.rs    # wasmtime 版实现
-│   ├── src/api_wasmi.rs       # wasmi 版实现
+│   ├── Cargo.toml             # 唯一 manifest（含 [patch.crates-io] 的 C-unwind 修复）
+│   ├── vendor/wasmtime-runtime/  # 打补丁的 wasmtime-runtime（见其 README-grain.md）
+│   ├── src/api.rs             # 唯一 API 实现（wasmtime 后端）
+│   ├── check_source_layout.sh # 守卫：旧后端副本混回来即失败
 │   ├── .cargo/config.toml     # Android 16KB 页对齐链接参数
-│   └── build_android.sh       # 一键交叉编译三 ABI
+│   └── build_android.sh       # 交叉编译（当前仅 wasmtime 系 ABI 可编）
 └── windows-x64/
     └── grain_wasm_dart.dll    # Windows 预编译产物（随仓库提交）
 
@@ -48,7 +46,7 @@ THIRD_PARTY_LICENSE.txt        # 第三方运行时许可（MIT 全文）
 | Rust target | `aarch64-linux-android` / `armv7-linux-androideabi` / `x86_64-linux-android` + `cargo-ndk` | Android 交叉编译 |
 
 升级 `flutter_rust_bridge` 时必须重新生成绑定（见第 6 节），并同步修改
-`native/runtime/Cargo*.toml` 与 `pubspec.yaml`。
+`native/runtime/Cargo.toml` 与 `pubspec.yaml`。
 
 ## 3. 运行时加载机制
 
@@ -74,12 +72,18 @@ ANDROID_NDK_HOME=<NDK r28+ 路径> ./build_android.sh jniLibs
 cp -r jniLibs/* ../android/src/main/jniLibs/     # 放进插件模块
 ```
 
-脚本行为：
+脚本行为（2026-12-07 起，已移除 `cp` 覆盖源码的旧流程）：
 
-- `arm64-v8a` / `x86_64`：wasmtime 后端（`Cargo.wasmtime.toml` + `src/api_wasmtime.rs`）
-- `armeabi-v7a`：wasmi 后端（`Cargo.wasmi.toml` + `src/api_wasmi.rs`，wasmtime 不支持 armv7）
-- **切换后端时 `Cargo.toml` 与 `src/api.rs` 必须同时切换**，脚本已处理并会在结束时恢复 wasmtime
+- `arm64-v8a` / `x86_64`：wasmtime 后端（唯一实现 `src/api.rs`）
+- `armeabi-v7a`：**当前不可用**。wasmi 分支实现尚未落地，脚本会以退出码 2
+  明确拒绝产出该 ABI，而不是复制一份错误的源码树
+- 脚本绝不改写 `src/api.rs`；`Cargo.toml` 是唯一 manifest
 - 16KB 页对齐由 `.cargo/config.toml` 的 `-Wl,-z,max-page-size=16384` 保证
+
+> **发布前必须处理**：仓库内已提交的 `android/src/main/jniLibs/*.so` 是
+> 12-03 的旧构建，早于 trap 修复（C-unwind libcall 帧）与 stage-0.9 的
+> REGISTRY/epoch。必须在有 NDK 的环境重编后再发布；在此之前 Android 端
+> 的 trap 行为不被保证。
 
 ### 分发
 
