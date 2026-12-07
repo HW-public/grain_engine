@@ -17,8 +17,75 @@ import 'doc_worker.dart';
 /// 异常转字符串：优先用 [Error.toString]，避免抛对象本身丢失信息。
 String errorOf(Object e) => e.toString();
 
-/// Worker 入口：isolate 启动后第一条消息必须是主 isolate 的 SendPort。
+/// 括号平衡扫描的纯函数实现（在 Worker isolate 内跑，便于不启 isolate 的单测）。
 ///
+/// 从 [from]（或 [marker] 首次出现之后）开始找第一个 [open] 字符，随后按深度
+/// 配对：字符串字面量内的括号不计数，`\` 后一个字符整体跳过（`\"` 不会提前
+/// 结束字符串）。找到深度归零的 [close] 时返回含首尾括号的片段。
+///
+/// 返回 null：没有 [open]、到末尾仍未平衡、或结果长度超过 [maxLength]。
+String? balancedJsonSlice(
+  String input, {
+  int from = 0,
+  String? marker,
+  int open = 0x7b,
+  int close = 0x7d,
+  int maxLength = 262144,
+}) {
+  var start = from < 0 ? 0 : from;
+  if (marker != null && marker.isNotEmpty) {
+    final at = input.indexOf(marker, start);
+    if (at < 0) return null;
+    start = at + marker.length;
+  }
+  if (start > input.length) return null;
+
+  var depth = 0;
+  var inString = false;
+  var escaped = false;
+  var opened = false;
+  var begin = -1;
+  for (var i = start; i < input.length; i++) {
+    final c = input.codeUnitAt(i);
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (c == 0x5c) {
+        // 反斜杠：下一个字符无条件吃掉。
+        escaped = true;
+      } else if (c == 0x22) {
+        inString = false;
+      }
+      continue;
+    }
+    if (c == 0x22) {
+      inString = true;
+      continue;
+    }
+    if (!opened) {
+      if (c != open) continue;
+      opened = true;
+      begin = i;
+      depth = 1;
+      continue;
+    }
+    if (c == open) {
+      depth++;
+    } else if (c == close) {
+      depth--;
+      if (depth == 0) {
+        final end = i + 1;
+        if (end - begin > maxLength) return null;
+        return input.substring(begin, end);
+      }
+    }
+    // 已扫描长度超过上限：最终结果只会更长，提前放弃（不扫完整页）。
+    if (i - begin + 1 > maxLength) return null;
+  }
+  return null;
+}
+
+/// Worker 入口：isolate 启动后第一条消息必须是主 isolate 的 SendPort。
 /// [firstDocId] 是本次 isolate 的 docId 起始值；Worker 被超时 kill 后重建时
 /// 由宿主传入「已用过的最大值 + 1」，保证 docId 在整个进程内单调、跨重建不复用
 /// （否则旧插件手里的陈旧 docId 可能指向新文档）。
@@ -163,6 +230,36 @@ void docWorkerMain((SendPort, int) args) {
           } catch (e) {
             replyError(id, 'abi', 'doc.regexReplace: invalid pattern: $e');
           }
+
+        case 'balancedJson':
+          final input = message['input'];
+          final from = message['from'] ?? 0;
+          final marker = message['marker'];
+          final open = message['open'] ?? '{';
+          final close = message['close'] ?? '}';
+          final maxLength = message['maxLength'] ?? 262144;
+          if (input is! String ||
+              from is! int ||
+              (marker != null && marker is! String) ||
+              open is! String ||
+              close is! String ||
+              open.length != 1 ||
+              close.length != 1 ||
+              maxLength is! int ||
+              maxLength <= 0) {
+            replyError(id, 'abi', 'doc.balancedJson: invalid arguments');
+            return;
+          }
+          reply(id, <String, Object?>{
+            'match': balancedJsonSlice(
+              input,
+              from: from,
+              marker: marker as String?,
+              open: open.codeUnitAt(0),
+              close: close.codeUnitAt(0),
+              maxLength: maxLength,
+            ),
+          });
 
         case 'close':
           final docId = message['docId'];

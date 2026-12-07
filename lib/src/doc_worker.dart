@@ -91,6 +91,29 @@ abstract class DocWorker {
   /// 用于规则 `watch.fallback.replace`；与 [regex] 同理不在主 isolate 跑。
   Future<String> regexReplace(String input, String pattern, String replacement);
 
+  /// 在 Worker 内扫描并返回第一个括号平衡的 JSON 片段（含首尾括号）。
+  ///
+  /// 用于规则 `watch.extract` 的 `balancedJson` 步骤：JSON 字符串值里出现
+  /// 未转义的 `{` / `}` 时，`regex` 的 `\{.*?\}` 会提前截断；这里按深度配对，
+  /// 并跳过 JSON 字符串字面量（含 `\"` 转义）。扫描在 Worker isolate 执行，
+  /// 主 isolate 不碰大文本。
+  ///
+  /// - [from]：起始下标（含，允许负值，按 0 处理）。
+  /// - [marker]：可选定位串；非空时**优先于** [from]，从它首次出现之后开始
+  ///   找 [open]。规则引擎可直接传 `player_aaaa=` 之类的标记，无需先切前缀。
+  /// - [open] / [close]：单字符括号，默认 `{` / `}`。
+  /// - [maxLength]：结果长度上限（含括号）；超出返回 null。
+  ///
+  /// 找不到平衡片段时返回 null。
+  Future<String?> balancedJson(
+    String input, {
+    int from = 0,
+    String? marker,
+    String open = '{',
+    String close = '}',
+    int maxLength = 262144,
+  });
+
   /// 释放文档。
   Future<void> close(int docId);
 
@@ -431,6 +454,28 @@ class _DocWorkerIsolateHost implements DocWorker {
       throw DocWorkerException('abi', 'doc worker returned no replace result');
     }
     return out;
+  }
+
+  @override
+  Future<String?> balancedJson(
+    String input, {
+    int from = 0,
+    String? marker,
+    String open = '{',
+    String close = '}',
+    int maxLength = 262144,
+  }) async {
+    final result = await _request({
+      'op': 'balancedJson',
+      'input': input,
+      'from': from,
+      if (marker != null) 'marker': marker,
+      'open': open,
+      'close': close,
+      'maxLength': maxLength,
+    });
+    final match = result['match'];
+    return match is String ? match : null;
   }
 
   @override
