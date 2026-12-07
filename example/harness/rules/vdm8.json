@@ -1,0 +1,99 @@
+{
+  "schema": 1,
+  "id": "vdm8.com",
+  "name": "V动漫",
+  "version": "v1.0.1",
+  "type": "bangumi",
+  "package": "vdm8.com",
+  "lang": "zh-cn",
+  "nsfw": false,
+  "base": "https://www.vdm8.com",
+  "headers": {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+    "Referer": "{base}/"
+  },
+  "list": {
+    "url": "/vod/show/id/23/page/{page}.html",
+    "items": "div.show_play",
+    "fields": {
+      "title": {"sel": "a[href*='/vod/detail/id/']", "attr": "title"},
+      "url": {
+        "sel": "a[href*='/vod/detail/id/']",
+        "attr": "href",
+        "absolute": true
+      },
+      "cover": {
+        "sel": "[data-original]",
+        "attr": "data-original",
+        "absolute": true
+      },
+      "update": {"sel": ".tc_wz", "text": true}
+    }
+  },
+  "search": {
+    "url": "/vod/search.html?wd={keyword}",
+    "items": "div.result_list",
+    "fields": {
+      "title": [
+        {"sel": ".result_title a", "text": true},
+        {"sel": "a[href*='/vod/detail/id/']", "attr": "title"}
+      ],
+      "url": {
+        "sel": "a[href*='/vod/detail/id/']",
+        "attr": "href",
+        "absolute": true
+      },
+      "cover": {
+        "sel": "[data-original]",
+        "attr": "data-original",
+        "absolute": true
+      },
+      "update": {"sel": "li span", "text": true}
+    }
+  },
+  "detail": {
+    "url": "{url}",
+    "title": [
+      {"sel": "h1 a", "attr": "title"},
+      {"sel": "h1 span", "text": true}
+    ],
+    "cover": {
+      "sel": "[data-original]",
+      "attr": "data-original",
+      "absolute": true
+    },
+    "description": {"sel": "meta[name=description]", "attr": "content"},
+    "episodes": {
+      "items": "a[href*='/vod/play/id/']",
+      "fields": {
+        "title": [
+          {"text": true},
+          {"attr": "title"}
+        ],
+        "url": {"attr": "href", "absolute": true}
+      }
+    }
+  },
+  "watch": {
+    "url": "{url}",
+    "extract": [
+      {"type": "regex", "pattern": "player_aaaa=(\\{.*?\\})"},
+      {"type": "json", "path": "$.url"}
+    ],
+    "acceptIf": {"pattern": "\\.m3u8|\\.mp4", "ignoreCase": true},
+    "fallback": {
+      "mutate": "url",
+      "replace": [
+        {"pattern": "/sid/\\d+/", "with": "/sid/{n}/"}
+      ],
+      "range": [1, 8]
+    },
+    "result": {
+      "url": "$",
+      "headers": {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        "Referer": "{base}/"
+      }
+    }
+  }
+}
