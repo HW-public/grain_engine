@@ -112,7 +112,11 @@
 
 ### D2 · 所有 CPU 重活进专门的 Engine Worker Isolate
 
-- 主 isolate：协调、wasm 调用、await 能力结果。
+- 主 isolate：协调、await 能力结果。
+- guest 执行：frb 线程池（v1.1 起 `offMainIsolate` 默认开启）。主 isolate 通过
+  `HostCallEvent` 流服务 guest 的能力调用，经 `submit_host_result` 回填；
+  `grain_event_wait` 在 worker 侧由原生应答，主 isolate 不触碰被 worker 持有的实例锁。
+  `instantiate(offMainIsolate: false)` 可退回同步调用。
 - Worker isolate：HTML 解析、选择器、正则、JSONPath、m3u8、编码转换。
 - **一致性收益**：Dart `RegExp` 无法内部超时，但杀 isolate 可以——正则的硬超时
   只有独立 isolate 能做到。

@@ -284,6 +284,12 @@ async import。落地架构（guest PDK 的 async/await 状态机 + 宿主泵）
 限制：guest 不得在任何导出函数里自旋等 host（卡死事件循环且烧 fuel）；
 异步边界只能走「handle + event_wait 直写 + 宿主泵」。
 
+实现注记（v1.1，`offMainIsolate` 默认开启）：guest 跑在 frb 线程池，能力
+import 经 `HostCallEvent` 流回到主 isolate 执行，宿主完成后 `post_event_response`
+预置响应；随后 guest 的 `grain_event_wait` 由原生层在该 worker 上直接应答
+（读预置响应 → 写 guest 内存 → 返回字节数）。语义与上表完全一致，只是
+不再经过主 isolate 写内存（那会争夺 worker 持有的实例锁）。
+
 ## 元数据
 
 `grain_pdk::plugin_meta!{ "name": "...", ... }` 展开为：
