@@ -72,6 +72,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   WFunc dco_decode_RustOpaque_WFunc(dynamic raw);
 
   @protected
+  RustStreamSink<HostCallEvent> dco_decode_StreamSink_host_call_event_Dco(
+    dynamic raw,
+  );
+
+  @protected
   RustStreamSink<Uint8List> dco_decode_StreamSink_list_prim_u_8_strict_Dco(
     dynamic raw,
   );
@@ -217,6 +222,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   GrainWasmtimeFeatures dco_decode_grain_wasmtime_features(dynamic raw);
 
   @protected
+  HostCallEvent dco_decode_host_call_event(dynamic raw);
+
+  @protected
   int dco_decode_i_32(dynamic raw);
 
   @protected
@@ -278,6 +286,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ModuleImportDesc dco_decode_module_import_desc(dynamic raw);
+
+  @protected
+  String? dco_decode_opt_String(dynamic raw);
 
   @protected
   WFunc? dco_decode_opt_box_autoadd_RustOpaque_WFunc(dynamic raw);
@@ -400,6 +411,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   WFunc sse_decode_RustOpaque_WFunc(SseDeserializer deserializer);
+
+  @protected
+  RustStreamSink<HostCallEvent> sse_decode_StreamSink_host_call_event_Dco(
+    SseDeserializer deserializer,
+  );
 
   @protected
   RustStreamSink<Uint8List> sse_decode_StreamSink_list_prim_u_8_strict_Dco(
@@ -570,6 +586,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  HostCallEvent sse_decode_host_call_event(SseDeserializer deserializer);
+
+  @protected
   int sse_decode_i_32(SseDeserializer deserializer);
 
   @protected
@@ -647,6 +666,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ModuleImportDesc sse_decode_module_import_desc(SseDeserializer deserializer);
+
+  @protected
+  String? sse_decode_opt_String(SseDeserializer deserializer);
 
   @protected
   WFunc? sse_decode_opt_box_autoadd_RustOpaque_WFunc(
@@ -758,6 +780,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ) {
     // Codec=Cst (C-struct based), see doc to use other codecs
     throw UnimplementedError();
+  }
+
+  @protected
+  ffi.Pointer<wire_cst_list_prim_u_8_strict>
+  cst_encode_StreamSink_host_call_event_Dco(RustStreamSink<HostCallEvent> raw) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return cst_encode_String(
+      raw.setupAndSerialize(
+        codec: DcoCodec(
+          decodeSuccessData: dco_decode_host_call_event,
+          decodeErrorData: dco_decode_AnyhowException,
+        ),
+      ),
+    );
   }
 
   @protected
@@ -1119,6 +1155,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       cst_api_fill_to_wire_wasm_val(raw[i], ans.ref.ptr[i]);
     }
     return ans;
+  }
+
+  @protected
+  ffi.Pointer<wire_cst_list_prim_u_8_strict> cst_encode_opt_String(
+    String? raw,
+  ) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return raw == null ? ffi.nullptr : cst_encode_String(raw);
   }
 
   @protected
@@ -1543,6 +1587,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       apiObj.defaultFeatures,
       wireObj.default_features,
     );
+  }
+
+  @protected
+  void cst_api_fill_to_wire_host_call_event(
+    HostCallEvent apiObj,
+    wire_cst_host_call_event wireObj,
+  ) {
+    wireObj.call_id = cst_encode_i_64(apiObj.callId);
+    wireObj.function_id = cst_encode_u_32(apiObj.functionId);
+    wireObj.args = cst_encode_list_wasm_val(apiObj.args);
+    wireObj.num_results = cst_encode_u_32(apiObj.numResults);
+    wireObj.module_id = cst_encode_u_32(apiObj.moduleId);
+    wireObj.memory_ptr = cst_encode_i_64(apiObj.memoryPtr);
+    wireObj.memory_size = cst_encode_i_64(apiObj.memorySize);
   }
 
   @protected
@@ -1978,6 +2036,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_RustOpaque_WFunc(WFunc self, SseSerializer serializer);
 
   @protected
+  void sse_encode_StreamSink_host_call_event_Dco(
+    RustStreamSink<HostCallEvent> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_StreamSink_list_prim_u_8_strict_Dco(
     RustStreamSink<Uint8List> self,
     SseSerializer serializer,
@@ -2185,6 +2249,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_host_call_event(HostCallEvent self, SseSerializer serializer);
+
+  @protected
   void sse_encode_i_32(int self, SseSerializer serializer);
 
   @protected
@@ -2282,6 +2349,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     ModuleImportDesc self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_opt_String(String? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_RustOpaque_WFunc(
@@ -2990,6 +3060,31 @@ class RustLibWire implements BaseWire {
           >();
 
   WireSyncRust2DartDco
+  wire__crate__api__grain_wasm_instance_id_refresh_memory_view(
+    ffi.Pointer<wire_cst_grain_wasm_instance_id> that,
+  ) {
+    return _wire__crate__api__grain_wasm_instance_id_refresh_memory_view(that);
+  }
+
+  late final _wire__crate__api__grain_wasm_instance_id_refresh_memory_viewPtr =
+      _lookup<
+        ffi.NativeFunction<
+          WireSyncRust2DartDco Function(
+            ffi.Pointer<wire_cst_grain_wasm_instance_id>,
+          )
+        >
+      >(
+        'frbgen_grain_engine_wire__crate__api__grain_wasm_instance_id_refresh_memory_view',
+      );
+  late final _wire__crate__api__grain_wasm_instance_id_refresh_memory_view =
+      _wire__crate__api__grain_wasm_instance_id_refresh_memory_viewPtr
+          .asFunction<
+            WireSyncRust2DartDco Function(
+              ffi.Pointer<wire_cst_grain_wasm_instance_id>,
+            )
+          >();
+
+  WireSyncRust2DartDco
   wire__crate__api__grain_wasm_instance_id_set_epoch_deadline_ticks(
     ffi.Pointer<wire_cst_grain_wasm_instance_id> that,
     int ticks,
@@ -3042,6 +3137,173 @@ class RustLibWire implements BaseWire {
             WireSyncRust2DartDco Function(
               ffi.Pointer<wire_cst_grain_wasm_module_id>,
               int,
+            )
+          >();
+
+  void wire__crate__api__grain_wasm_module_id_async_alloc_and_write(
+    int port_,
+    ffi.Pointer<wire_cst_grain_wasm_module_id> that,
+    ffi.Pointer<wire_cst_list_prim_u_8_loose> data,
+  ) {
+    return _wire__crate__api__grain_wasm_module_id_async_alloc_and_write(
+      port_,
+      that,
+      data,
+    );
+  }
+
+  late final _wire__crate__api__grain_wasm_module_id_async_alloc_and_writePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(
+            ffi.Int64,
+            ffi.Pointer<wire_cst_grain_wasm_module_id>,
+            ffi.Pointer<wire_cst_list_prim_u_8_loose>,
+          )
+        >
+      >(
+        'frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_async_alloc_and_write',
+      );
+  late final _wire__crate__api__grain_wasm_module_id_async_alloc_and_write =
+      _wire__crate__api__grain_wasm_module_id_async_alloc_and_writePtr
+          .asFunction<
+            void Function(
+              int,
+              ffi.Pointer<wire_cst_grain_wasm_module_id>,
+              ffi.Pointer<wire_cst_list_prim_u_8_loose>,
+            )
+          >();
+
+  void wire__crate__api__grain_wasm_module_id_async_dealloc(
+    int port_,
+    ffi.Pointer<wire_cst_grain_wasm_module_id> that,
+    int ptr,
+    int len,
+  ) {
+    return _wire__crate__api__grain_wasm_module_id_async_dealloc(
+      port_,
+      that,
+      ptr,
+      len,
+    );
+  }
+
+  late final _wire__crate__api__grain_wasm_module_id_async_deallocPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(
+            ffi.Int64,
+            ffi.Pointer<wire_cst_grain_wasm_module_id>,
+            ffi.Int32,
+            ffi.Int32,
+          )
+        >
+      >(
+        'frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_async_dealloc',
+      );
+  late final _wire__crate__api__grain_wasm_module_id_async_dealloc =
+      _wire__crate__api__grain_wasm_module_id_async_deallocPtr
+          .asFunction<
+            void Function(
+              int,
+              ffi.Pointer<wire_cst_grain_wasm_module_id>,
+              int,
+              int,
+            )
+          >();
+
+  void wire__crate__api__grain_wasm_module_id_async_last_error(
+    int port_,
+    ffi.Pointer<wire_cst_grain_wasm_module_id> that,
+  ) {
+    return _wire__crate__api__grain_wasm_module_id_async_last_error(
+      port_,
+      that,
+    );
+  }
+
+  late final _wire__crate__api__grain_wasm_module_id_async_last_errorPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(
+            ffi.Int64,
+            ffi.Pointer<wire_cst_grain_wasm_module_id>,
+          )
+        >
+      >(
+        'frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_async_last_error',
+      );
+  late final _wire__crate__api__grain_wasm_module_id_async_last_error =
+      _wire__crate__api__grain_wasm_module_id_async_last_errorPtr
+          .asFunction<
+            void Function(int, ffi.Pointer<wire_cst_grain_wasm_module_id>)
+          >();
+
+  void wire__crate__api__grain_wasm_module_id_async_take_result(
+    int port_,
+    ffi.Pointer<wire_cst_grain_wasm_module_id> that,
+    int handle,
+  ) {
+    return _wire__crate__api__grain_wasm_module_id_async_take_result(
+      port_,
+      that,
+      handle,
+    );
+  }
+
+  late final _wire__crate__api__grain_wasm_module_id_async_take_resultPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(
+            ffi.Int64,
+            ffi.Pointer<wire_cst_grain_wasm_module_id>,
+            ffi.Int32,
+          )
+        >
+      >(
+        'frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_async_take_result',
+      );
+  late final _wire__crate__api__grain_wasm_module_id_async_take_result =
+      _wire__crate__api__grain_wasm_module_id_async_take_resultPtr
+          .asFunction<
+            void Function(int, ffi.Pointer<wire_cst_grain_wasm_module_id>, int)
+          >();
+
+  void wire__crate__api__grain_wasm_module_id_call_function_by_name(
+    int port_,
+    ffi.Pointer<wire_cst_grain_wasm_module_id> that,
+    ffi.Pointer<wire_cst_list_prim_u_8_strict> name,
+    ffi.Pointer<wire_cst_list_wasm_val> args,
+  ) {
+    return _wire__crate__api__grain_wasm_module_id_call_function_by_name(
+      port_,
+      that,
+      name,
+      args,
+    );
+  }
+
+  late final _wire__crate__api__grain_wasm_module_id_call_function_by_namePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(
+            ffi.Int64,
+            ffi.Pointer<wire_cst_grain_wasm_module_id>,
+            ffi.Pointer<wire_cst_list_prim_u_8_strict>,
+            ffi.Pointer<wire_cst_list_wasm_val>,
+          )
+        >
+      >(
+        'frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_call_function_by_name',
+      );
+  late final _wire__crate__api__grain_wasm_module_id_call_function_by_name =
+      _wire__crate__api__grain_wasm_module_id_call_function_by_namePtr
+          .asFunction<
+            void Function(
+              int,
+              ffi.Pointer<wire_cst_grain_wasm_module_id>,
+              ffi.Pointer<wire_cst_list_prim_u_8_strict>,
+              ffi.Pointer<wire_cst_list_wasm_val>,
             )
           >();
 
@@ -3351,6 +3613,40 @@ class RustLibWire implements BaseWire {
       _wire__crate__api__grain_wasm_module_id_disposePtr
           .asFunction<
             void Function(int, ffi.Pointer<wire_cst_grain_wasm_module_id>)
+          >();
+
+  void wire__crate__api__grain_wasm_module_id_enable_host_calls(
+    int port_,
+    ffi.Pointer<wire_cst_grain_wasm_module_id> that,
+    ffi.Pointer<wire_cst_list_prim_u_8_strict> sink,
+  ) {
+    return _wire__crate__api__grain_wasm_module_id_enable_host_calls(
+      port_,
+      that,
+      sink,
+    );
+  }
+
+  late final _wire__crate__api__grain_wasm_module_id_enable_host_callsPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(
+            ffi.Int64,
+            ffi.Pointer<wire_cst_grain_wasm_module_id>,
+            ffi.Pointer<wire_cst_list_prim_u_8_strict>,
+          )
+        >
+      >(
+        'frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_enable_host_calls',
+      );
+  late final _wire__crate__api__grain_wasm_module_id_enable_host_calls =
+      _wire__crate__api__grain_wasm_module_id_enable_host_callsPtr
+          .asFunction<
+            void Function(
+              int,
+              ffi.Pointer<wire_cst_grain_wasm_module_id>,
+              ffi.Pointer<wire_cst_list_prim_u_8_strict>,
+            )
           >();
 
   WireSyncRust2DartDco wire__crate__api__grain_wasm_module_id_fill_table(
@@ -4398,6 +4694,30 @@ class RustLibWire implements BaseWire {
       _wire__crate__api__grain_wasmtime_featuresPtr
           .asFunction<WireSyncRust2DartDco Function()>();
 
+  WireSyncRust2DartDco wire__crate__api__host_memory_pointer(int call_id) {
+    return _wire__crate__api__host_memory_pointer(call_id);
+  }
+
+  late final _wire__crate__api__host_memory_pointerPtr =
+      _lookup<ffi.NativeFunction<WireSyncRust2DartDco Function(ffi.Int64)>>(
+        'frbgen_grain_engine_wire__crate__api__host_memory_pointer',
+      );
+  late final _wire__crate__api__host_memory_pointer =
+      _wire__crate__api__host_memory_pointerPtr
+          .asFunction<WireSyncRust2DartDco Function(int)>();
+
+  WireSyncRust2DartDco wire__crate__api__host_memory_size(int call_id) {
+    return _wire__crate__api__host_memory_size(call_id);
+  }
+
+  late final _wire__crate__api__host_memory_sizePtr =
+      _lookup<ffi.NativeFunction<WireSyncRust2DartDco Function(ffi.Int64)>>(
+        'frbgen_grain_engine_wire__crate__api__host_memory_size',
+      );
+  late final _wire__crate__api__host_memory_size =
+      _wire__crate__api__host_memory_sizePtr
+          .asFunction<WireSyncRust2DartDco Function(int)>();
+
   WireSyncRust2DartDco wire__crate__api__module_builder(
     ffi.Pointer<wire_cst_compiled_module> module,
     ffi.Pointer<ffi.Uint32> num_threads,
@@ -4458,6 +4778,79 @@ class RustLibWire implements BaseWire {
       _wire__crate__api__parse_wat_formatPtr
           .asFunction<
             void Function(int, ffi.Pointer<wire_cst_list_prim_u_8_strict>)
+          >();
+
+  WireSyncRust2DartDco wire__crate__api__post_event_response(
+    int module_id,
+    int handle,
+    ffi.Pointer<wire_cst_list_prim_u_8_strict> response,
+  ) {
+    return _wire__crate__api__post_event_response(module_id, handle, response);
+  }
+
+  late final _wire__crate__api__post_event_responsePtr =
+      _lookup<
+        ffi.NativeFunction<
+          WireSyncRust2DartDco Function(
+            ffi.Uint32,
+            ffi.Int32,
+            ffi.Pointer<wire_cst_list_prim_u_8_strict>,
+          )
+        >
+      >('frbgen_grain_engine_wire__crate__api__post_event_response');
+  late final _wire__crate__api__post_event_response =
+      _wire__crate__api__post_event_responsePtr
+          .asFunction<
+            WireSyncRust2DartDco Function(
+              int,
+              int,
+              ffi.Pointer<wire_cst_list_prim_u_8_strict>,
+            )
+          >();
+
+  WireSyncRust2DartDco wire__crate__api__set_event_wait_function_id(
+    int module_id,
+    int function_id,
+  ) {
+    return _wire__crate__api__set_event_wait_function_id(
+      module_id,
+      function_id,
+    );
+  }
+
+  late final _wire__crate__api__set_event_wait_function_idPtr =
+      _lookup<
+        ffi.NativeFunction<
+          WireSyncRust2DartDco Function(ffi.Uint32, ffi.Uint32)
+        >
+      >('frbgen_grain_engine_wire__crate__api__set_event_wait_function_id');
+  late final _wire__crate__api__set_event_wait_function_id =
+      _wire__crate__api__set_event_wait_function_idPtr
+          .asFunction<WireSyncRust2DartDco Function(int, int)>();
+
+  WireSyncRust2DartDco wire__crate__api__submit_host_result(
+    int call_id,
+    ffi.Pointer<wire_cst_list_wasm_val> results,
+  ) {
+    return _wire__crate__api__submit_host_result(call_id, results);
+  }
+
+  late final _wire__crate__api__submit_host_resultPtr =
+      _lookup<
+        ffi.NativeFunction<
+          WireSyncRust2DartDco Function(
+            ffi.Int64,
+            ffi.Pointer<wire_cst_list_wasm_val>,
+          )
+        >
+      >('frbgen_grain_engine_wire__crate__api__submit_host_result');
+  late final _wire__crate__api__submit_host_result =
+      _wire__crate__api__submit_host_resultPtr
+          .asFunction<
+            WireSyncRust2DartDco Function(
+              int,
+              ffi.Pointer<wire_cst_list_wasm_val>,
+            )
           >();
 
   WireSyncRust2DartDco wire__crate__api__wasm_features_for_config(
@@ -5270,6 +5663,13 @@ final class wire_cst_grain_wasm_module_id extends ffi.Struct {
   external int field1;
 }
 
+final class wire_cst_list_prim_u_8_strict extends ffi.Struct {
+  external ffi.Pointer<ffi.Uint8> ptr;
+
+  @ffi.Int32()
+  external int len;
+}
+
 final class wire_cst_WasmVal_i32 extends ffi.Struct {
   @ffi.Int32()
   external int field0;
@@ -5288,13 +5688,6 @@ final class wire_cst_WasmVal_f32 extends ffi.Struct {
 final class wire_cst_WasmVal_f64 extends ffi.Struct {
   @ffi.Double()
   external double field0;
-}
-
-final class wire_cst_list_prim_u_8_strict extends ffi.Struct {
-  external ffi.Pointer<ffi.Uint8> ptr;
-
-  @ffi.Int32()
-  external int len;
 }
 
 final class wire_cst_WasmVal_v128 extends ffi.Struct {
@@ -5694,6 +6087,28 @@ final class wire_cst_grain_wasmtime_features extends ffi.Struct {
   external wire_cst_wasm_features supported_features;
 
   external wire_cst_wasm_features default_features;
+}
+
+final class wire_cst_host_call_event extends ffi.Struct {
+  @ffi.Int64()
+  external int call_id;
+
+  @ffi.Uint32()
+  external int function_id;
+
+  external ffi.Pointer<wire_cst_list_wasm_val> args;
+
+  @ffi.Uint32()
+  external int num_results;
+
+  @ffi.Uint32()
+  external int module_id;
+
+  @ffi.Int64()
+  external int memory_ptr;
+
+  @ffi.Int64()
+  external int memory_size;
 }
 
 final class wire_cst_ParallelExec_Ok extends ffi.Struct {

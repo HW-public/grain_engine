@@ -10,11 +10,32 @@ import 'lib.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'types.dart';
 
-// These functions are ignored because they are not marked as `pub`: `ACTIVE_CALLS`, `STORE`, `_create_function`, `call_guest`, `current_module_id`, `default_val`, `execute_function`, `install`, `is_reentrant`, `lent_store_context`, `lock_instance`, `make_wasi_ctx`, `map_function`, `new`, `registry_get`, `start`, `with_module_mut`, `with_module`
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `ActiveCallGuard`, `ActiveCall`, `EpochTicker`, `FunctionChannels`, `HostFunction`, `LendStoreGuard`, `MemoryLimiter`, `ModuleIOWriter`, `StoreState`, `WasmiModuleImpl`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `drop`, `drop`, `drop`, `flush`, `fmt`, `fmt`, `from`, `from`, `from`, `memory_growing`, `table_growing`, `write`
+// These functions are ignored because they are not marked as `pub`: `ACTIVE_CALLS`, `EXECUTING_ASYNC`, `STORE`, `_create_function`, `call_guest_on_store`, `call_guest`, `current_module_id`, `default_val`, `execute_function`, `executing_async`, `host_call_sink`, `install`, `install`, `is_event_wait_fn`, `is_reentrant`, `lent_store_context`, `live_memory`, `lock_instance`, `make_wasi_ctx`, `map_function`, `new`, `registry_get`, `start`, `with_module_mut`, `with_module`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `ActiveCallGuard`, `ActiveCall`, `CallCtx`, `EpochTicker`, `ExecutingAsyncGuard`, `FunctionChannels`, `HostFunction`, `LendStoreGuard`, `LiveExecution`, `MemoryLimiter`, `ModuleIOWriter`, `StoreState`, `WasmiModuleImpl`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `drop`, `drop`, `drop`, `drop`, `flush`, `fmt`, `fmt`, `from`, `from`, `from`, `memory_growing`, `table_growing`, `write`
 // These functions are ignored (category: IgnoreBecauseNotAllowedOwner): `to_i64`, `to_i64`, `to_i64`, `to_i64`, `to_i64`, `to_i64`, `to_i64`, `to_i64`
 // These functions are ignored (category: IgnoreBecauseOwnerTyShouldIgnore): `default`
+
+void setEventWaitFunctionId({required int moduleId, required int functionId}) =>
+    RustLib.instance.api.crateApiSetEventWaitFunctionId(
+      moduleId: moduleId,
+      functionId: functionId,
+    );
+
+/// Publishes a completed capability response so `grain_event_wait` can pick
+/// it up on the worker thread (called by the Dart capability layer).
+void postEventResponse({
+  required int moduleId,
+  required int handle,
+  required String response,
+}) => RustLib.instance.api.crateApiPostEventResponse(
+  moduleId: moduleId,
+  handle: handle,
+  response: response,
+);
+
+PlatformInt64 hostMemoryPointer({required PlatformInt64 callId}) =>
+    RustLib.instance.api.crateApiHostMemoryPointer(callId: callId);
 
 GrainWasmModuleId moduleBuilder({
   required CompiledModule module,
@@ -32,6 +53,22 @@ GrainWasmModuleId moduleBuilder({
 
 Future<Uint8List> parseWatFormat({required String wat}) =>
     RustLib.instance.api.crateApiParseWatFormat(wat: wat);
+
+/// Delivers the Dart side's reply for one async host call (v1 stage 1.4b).
+///
+/// Touches only `CALL_REPLIES`, never REGISTRY or any instance lock, so it can
+/// be called from the frb thread pool while a guest holds the instance lock.
+void submitHostResult({
+  required PlatformInt64 callId,
+  required List<WasmVal> results,
+}) => RustLib.instance.api.crateApiSubmitHostResult(
+  callId: callId,
+  results: results,
+);
+
+/// Guest linear-memory length published for an in-flight async call.
+PlatformInt64 hostMemorySize({required PlatformInt64 callId}) =>
+    RustLib.instance.api.crateApiHostMemorySize(callId: callId);
 
 Future<CompiledModule> compileWasm({
   required List<int> moduleWasm,
@@ -95,10 +132,22 @@ class GrainWasmInstanceId {
   List<ModuleExportValue> exports() =>
       RustLib.instance.api.crateApiGrainWasmInstanceIdExports(that: this);
 
+  /// Publishes the linear-memory base pointer/size so host callbacks running
+  /// on the Dart main isolate can read guest memory without taking the
+  /// instance lock (v1 stage 1.4b). Call after instantiate and after mem grow.
+  void refreshMemoryView() => RustLib.instance.api
+      .crateApiGrainWasmInstanceIdRefreshMemoryView(that: this);
+
   /// Sets how many further epoch ticks this instance may run before a wasm
   /// trap (v1 stage 1). The host calls this before every synchronous guest
   /// call because, with epoch interruption enabled, the default deadline of
   /// 0 traps immediately.
+  ///
+  /// Epoch interruption is off for instances created without a ticker; the
+  /// call is then a cheap no-op.
+  /// Sets how many further epoch ticks this instance may run before a wasm
+  /// trap (v1 stage 1). Stores the value on the store so every subsequent
+  /// guest call (`call_guest` refreshes the deadline from it) honours it.
   ///
   /// Epoch interruption is off for instances created without a ticker; the
   /// call is then a cheap no-op.
@@ -133,6 +182,42 @@ class GrainWasmModuleId {
 
   void addFuel({required PlatformInt64 delta}) => RustLib.instance.api
       .crateApiGrainWasmModuleIdAddFuel(that: this, delta: delta);
+
+  /// Allocates `len` bytes in the guest and writes `data` + NUL into them
+  /// (async path). Returns the pointer, or a negative error code.
+  Future<int> asyncAllocAndWrite({required List<int> data}) => RustLib
+      .instance
+      .api
+      .crateApiGrainWasmModuleIdAsyncAllocAndWrite(that: this, data: data);
+
+  /// Frees a guest buffer previously returned by `alloc` (async path).
+  Future<void> asyncDealloc({required int ptr, required int len}) => RustLib
+      .instance
+      .api
+      .crateApiGrainWasmModuleIdAsyncDealloc(that: this, ptr: ptr, len: len);
+
+  /// Reads `last_error()` inside the instance lock (async path).
+  Future<String?> asyncLastError() =>
+      RustLib.instance.api.crateApiGrainWasmModuleIdAsyncLastError(that: this);
+
+  /// Polls `take_result(handle)` inside the instance lock and returns the
+  /// decoded result string when ready (async path, v1 stage 1.4b).
+  ///
+  /// Returns `None` when the guest is still pending. Doing the pointer read
+  /// and free here means the Dart main isolate never touches guest memory
+  /// while a worker thread holds the store lock (which would deadlock).
+  Future<String?> asyncTakeResult({required int handle}) => RustLib.instance.api
+      .crateApiGrainWasmModuleIdAsyncTakeResult(that: this, handle: handle);
+
+  /// Async guest call by export name (v1 stage 1.4b).
+  Future<List<WasmVal>> callFunctionByName({
+    required String name,
+    required List<WasmVal> args,
+  }) => RustLib.instance.api.crateApiGrainWasmModuleIdCallFunctionByName(
+    that: this,
+    name: name,
+    args: args,
+  );
 
   Future<List<WasmVal>> callFunctionHandle({
     required WFunc func,
@@ -204,6 +289,13 @@ class GrainWasmModuleId {
 
   Future<void> dispose() =>
       RustLib.instance.api.crateApiGrainWasmModuleIdDispose(that: this);
+
+  /// Installs the Dart-side host-call sink for this instance (v1 stage 1.4b).
+  /// After this, host imports fired on a worker thread are forwarded to the
+  /// Dart main isolate instead of calling Dart synchronously on the worker
+  /// (which would both block the UI and risk cross-thread FFI).
+  Stream<HostCallEvent> enableHostCalls() =>
+      RustLib.instance.api.crateApiGrainWasmModuleIdEnableHostCalls(that: this);
 
   void fillTable({
     required Table table,
@@ -306,12 +398,10 @@ class GrainWasmModuleId {
   );
 
   /// Sets how many further epoch ticks the current instance may run before a
-  /// wasm trap (v1 stage 1). The host calls this before every synchronous
-  /// guest call because the default deadline traps immediately once epoch
-  /// interruption is enabled.
+  /// wasm trap (v1 stage 1). `ticks <= 0` restores the instance default.
   ///
-  /// Re-entrant calls (from a host callback) reuse the outer call's deadline
-  /// and must not touch the store here.
+  /// Stored on the store: `call_guest` refreshes the deadline from it before
+  /// every guest call, so raw exported calls honour it too.
   void setEpochDeadlineTicks({required PlatformInt64 ticks}) => RustLib
       .instance
       .api

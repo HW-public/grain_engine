@@ -74,6 +74,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   WFunc dco_decode_RustOpaque_WFunc(dynamic raw);
 
   @protected
+  RustStreamSink<HostCallEvent> dco_decode_StreamSink_host_call_event_Dco(
+    dynamic raw,
+  );
+
+  @protected
   RustStreamSink<Uint8List> dco_decode_StreamSink_list_prim_u_8_strict_Dco(
     dynamic raw,
   );
@@ -219,6 +224,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   GrainWasmtimeFeatures dco_decode_grain_wasmtime_features(dynamic raw);
 
   @protected
+  HostCallEvent dco_decode_host_call_event(dynamic raw);
+
+  @protected
   int dco_decode_i_32(dynamic raw);
 
   @protected
@@ -280,6 +288,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ModuleImportDesc dco_decode_module_import_desc(dynamic raw);
+
+  @protected
+  String? dco_decode_opt_String(dynamic raw);
 
   @protected
   WFunc? dco_decode_opt_box_autoadd_RustOpaque_WFunc(dynamic raw);
@@ -402,6 +413,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   WFunc sse_decode_RustOpaque_WFunc(SseDeserializer deserializer);
+
+  @protected
+  RustStreamSink<HostCallEvent> sse_decode_StreamSink_host_call_event_Dco(
+    SseDeserializer deserializer,
+  );
 
   @protected
   RustStreamSink<Uint8List> sse_decode_StreamSink_list_prim_u_8_strict_Dco(
@@ -572,6 +588,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  HostCallEvent sse_decode_host_call_event(SseDeserializer deserializer);
+
+  @protected
   int sse_decode_i_32(SseDeserializer deserializer);
 
   @protected
@@ -649,6 +668,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ModuleImportDesc sse_decode_module_import_desc(SseDeserializer deserializer);
+
+  @protected
+  String? sse_decode_opt_String(SseDeserializer deserializer);
 
   @protected
   WFunc? sse_decode_opt_box_autoadd_RustOpaque_WFunc(
@@ -758,6 +780,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String cst_encode_AnyhowException(AnyhowException raw) {
     // Codec=Cst (C-struct based), see doc to use other codecs
     throw UnimplementedError();
+  }
+
+  @protected
+  String cst_encode_StreamSink_host_call_event_Dco(
+    RustStreamSink<HostCallEvent> raw,
+  ) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return cst_encode_String(
+      raw.setupAndSerialize(
+        codec: DcoCodec(
+          decodeSuccessData: dco_decode_host_call_event,
+          decodeErrorData: dco_decode_AnyhowException,
+        ),
+      ),
+    );
   }
 
   @protected
@@ -1070,6 +1107,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   }
 
   @protected
+  JSAny cst_encode_host_call_event(HostCallEvent raw) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return [
+      cst_encode_i_64(raw.callId),
+      cst_encode_u_32(raw.functionId),
+      cst_encode_list_wasm_val(raw.args),
+      cst_encode_u_32(raw.numResults),
+      cst_encode_u_32(raw.moduleId),
+      cst_encode_i_64(raw.memoryPtr),
+      cst_encode_i_64(raw.memorySize),
+    ].jsify()!;
+  }
+
+  @protected
   JSAny cst_encode_i_64(PlatformInt64 raw) {
     // Codec=Cst (C-struct based), see doc to use other codecs
     return castNativeBigInt(raw);
@@ -1239,6 +1290,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       cst_encode_String(raw.name),
       cst_encode_external_type(raw.ty),
     ].jsify()!;
+  }
+
+  @protected
+  String? cst_encode_opt_String(String? raw) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return raw == null ? null : cst_encode_String(raw);
   }
 
   @protected
@@ -1574,6 +1631,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_RustOpaque_WFunc(WFunc self, SseSerializer serializer);
 
   @protected
+  void sse_encode_StreamSink_host_call_event_Dco(
+    RustStreamSink<HostCallEvent> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_StreamSink_list_prim_u_8_strict_Dco(
     RustStreamSink<Uint8List> self,
     SseSerializer serializer,
@@ -1781,6 +1844,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_host_call_event(HostCallEvent self, SseSerializer serializer);
+
+  @protected
   void sse_encode_i_32(int self, SseSerializer serializer);
 
   @protected
@@ -1878,6 +1944,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     ModuleImportDesc self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_opt_String(String? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_RustOpaque_WFunc(
@@ -2192,6 +2261,12 @@ class RustLibWire implements BaseWire {
       wasmModule.wire__crate__api__grain_wasm_instance_id_exports(that);
 
   JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
+  wire__crate__api__grain_wasm_instance_id_refresh_memory_view(JSAny that) =>
+      wasmModule.wire__crate__api__grain_wasm_instance_id_refresh_memory_view(
+        that,
+      );
+
+  JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
   wire__crate__api__grain_wasm_instance_id_set_epoch_deadline_ticks(
     JSAny that,
     JSAny ticks,
@@ -2204,6 +2279,58 @@ class RustLibWire implements BaseWire {
   JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
   wire__crate__api__grain_wasm_module_id_add_fuel(JSAny that, JSAny delta) =>
       wasmModule.wire__crate__api__grain_wasm_module_id_add_fuel(that, delta);
+
+  void wire__crate__api__grain_wasm_module_id_async_alloc_and_write(
+    NativePortType port_,
+    JSAny that,
+    JSAny data,
+  ) => wasmModule.wire__crate__api__grain_wasm_module_id_async_alloc_and_write(
+    port_,
+    that,
+    data,
+  );
+
+  void wire__crate__api__grain_wasm_module_id_async_dealloc(
+    NativePortType port_,
+    JSAny that,
+    int ptr,
+    int len,
+  ) => wasmModule.wire__crate__api__grain_wasm_module_id_async_dealloc(
+    port_,
+    that,
+    ptr,
+    len,
+  );
+
+  void wire__crate__api__grain_wasm_module_id_async_last_error(
+    NativePortType port_,
+    JSAny that,
+  ) => wasmModule.wire__crate__api__grain_wasm_module_id_async_last_error(
+    port_,
+    that,
+  );
+
+  void wire__crate__api__grain_wasm_module_id_async_take_result(
+    NativePortType port_,
+    JSAny that,
+    int handle,
+  ) => wasmModule.wire__crate__api__grain_wasm_module_id_async_take_result(
+    port_,
+    that,
+    handle,
+  );
+
+  void wire__crate__api__grain_wasm_module_id_call_function_by_name(
+    NativePortType port_,
+    JSAny that,
+    String name,
+    JSAny args,
+  ) => wasmModule.wire__crate__api__grain_wasm_module_id_call_function_by_name(
+    port_,
+    that,
+    name,
+    args,
+  );
 
   void wire__crate__api__grain_wasm_module_id_call_function_handle(
     NativePortType port_,
@@ -2305,6 +2432,16 @@ class RustLibWire implements BaseWire {
     NativePortType port_,
     JSAny that,
   ) => wasmModule.wire__crate__api__grain_wasm_module_id_dispose(port_, that);
+
+  void wire__crate__api__grain_wasm_module_id_enable_host_calls(
+    NativePortType port_,
+    JSAny that,
+    String sink,
+  ) => wasmModule.wire__crate__api__grain_wasm_module_id_enable_host_calls(
+    port_,
+    that,
+    sink,
+  );
 
   JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
   wire__crate__api__grain_wasm_module_id_fill_table(
@@ -2622,6 +2759,14 @@ class RustLibWire implements BaseWire {
       wasmModule.wire__crate__api__grain_wasmtime_features();
 
   JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
+  wire__crate__api__host_memory_pointer(JSAny call_id) =>
+      wasmModule.wire__crate__api__host_memory_pointer(call_id);
+
+  JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
+  wire__crate__api__host_memory_size(JSAny call_id) =>
+      wasmModule.wire__crate__api__host_memory_size(call_id);
+
+  JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
   wire__crate__api__module_builder(
     JSAny module,
     int? num_threads,
@@ -2638,6 +2783,30 @@ class RustLibWire implements BaseWire {
 
   void wire__crate__api__parse_wat_format(NativePortType port_, String wat) =>
       wasmModule.wire__crate__api__parse_wat_format(port_, wat);
+
+  JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
+  wire__crate__api__post_event_response(
+    int module_id,
+    int handle,
+    String response,
+  ) => wasmModule.wire__crate__api__post_event_response(
+    module_id,
+    handle,
+    response,
+  );
+
+  JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
+  wire__crate__api__set_event_wait_function_id(
+    int module_id,
+    int function_id,
+  ) => wasmModule.wire__crate__api__set_event_wait_function_id(
+    module_id,
+    function_id,
+  );
+
+  JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
+  wire__crate__api__submit_host_result(JSAny call_id, JSAny results) =>
+      wasmModule.wire__crate__api__submit_host_result(call_id, results);
 
   JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
   wire__crate__api__wasm_features_for_config(JSAny config) =>
@@ -2807,6 +2976,9 @@ extension type RustLibWasmModule._(JSObject _) implements JSObject {
   wire__crate__api__grain_wasm_instance_id_exports(JSAny that);
 
   external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
+  wire__crate__api__grain_wasm_instance_id_refresh_memory_view(JSAny that);
+
+  external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
   wire__crate__api__grain_wasm_instance_id_set_epoch_deadline_ticks(
     JSAny that,
     JSAny ticks,
@@ -2814,6 +2986,37 @@ extension type RustLibWasmModule._(JSObject _) implements JSObject {
 
   external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
   wire__crate__api__grain_wasm_module_id_add_fuel(JSAny that, JSAny delta);
+
+  external void wire__crate__api__grain_wasm_module_id_async_alloc_and_write(
+    NativePortType port_,
+    JSAny that,
+    JSAny data,
+  );
+
+  external void wire__crate__api__grain_wasm_module_id_async_dealloc(
+    NativePortType port_,
+    JSAny that,
+    int ptr,
+    int len,
+  );
+
+  external void wire__crate__api__grain_wasm_module_id_async_last_error(
+    NativePortType port_,
+    JSAny that,
+  );
+
+  external void wire__crate__api__grain_wasm_module_id_async_take_result(
+    NativePortType port_,
+    JSAny that,
+    int handle,
+  );
+
+  external void wire__crate__api__grain_wasm_module_id_call_function_by_name(
+    NativePortType port_,
+    JSAny that,
+    String name,
+    JSAny args,
+  );
 
   external void wire__crate__api__grain_wasm_module_id_call_function_handle(
     NativePortType port_,
@@ -2874,6 +3077,12 @@ extension type RustLibWasmModule._(JSObject _) implements JSObject {
   external void wire__crate__api__grain_wasm_module_id_dispose(
     NativePortType port_,
     JSAny that,
+  );
+
+  external void wire__crate__api__grain_wasm_module_id_enable_host_calls(
+    NativePortType port_,
+    JSAny that,
+    String sink,
   );
 
   external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
@@ -3074,6 +3283,12 @@ extension type RustLibWasmModule._(JSObject _) implements JSObject {
   wire__crate__api__grain_wasmtime_features();
 
   external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
+  wire__crate__api__host_memory_pointer(JSAny call_id);
+
+  external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
+  wire__crate__api__host_memory_size(JSAny call_id);
+
+  external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
   wire__crate__api__module_builder(
     JSAny module,
     int? num_threads,
@@ -3086,6 +3301,19 @@ extension type RustLibWasmModule._(JSObject _) implements JSObject {
     NativePortType port_,
     String wat,
   );
+
+  external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
+  wire__crate__api__post_event_response(
+    int module_id,
+    int handle,
+    String response,
+  );
+
+  external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
+  wire__crate__api__set_event_wait_function_id(int module_id, int function_id);
+
+  external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
+  wire__crate__api__submit_host_result(JSAny call_id, JSAny results);
 
   external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
   wire__crate__api__wasm_features_for_config(JSAny config);

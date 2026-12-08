@@ -42,7 +42,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueNom,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.12.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1061296530;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1929536176;
 
 // Section: executor
 
@@ -469,6 +469,27 @@ fn wire__crate__api__grain_wasm_instance_id_exports_impl(
         },
     )
 }
+fn wire__crate__api__grain_wasm_instance_id_refresh_memory_view_impl(
+    that: impl CstDecode<crate::api::GrainWasmInstanceId>,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::DcoCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "grain_wasm_instance_id_refresh_memory_view",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let api_that = that.cst_decode();
+            transform_result_dco::<_, _, flutter_rust_bridge::for_generated::anyhow::Error>(
+                (move || {
+                    let output_ok =
+                        crate::api::GrainWasmInstanceId::refresh_memory_view(&api_that)?;
+                    Ok(output_ok)
+                })(),
+            )
+        },
+    )
+}
 fn wire__crate__api__grain_wasm_instance_id_set_epoch_deadline_ticks_impl(
     that: impl CstDecode<crate::api::GrainWasmInstanceId>,
     ticks: impl CstDecode<i64>,
@@ -512,6 +533,141 @@ fn wire__crate__api__grain_wasm_module_id_add_fuel_impl(
                     Ok(output_ok)
                 })(),
             )
+        },
+    )
+}
+fn wire__crate__api__grain_wasm_module_id_async_alloc_and_write_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    that: impl CstDecode<crate::api::GrainWasmModuleId>,
+    data: impl CstDecode<Vec<u8>>,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::DcoCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "grain_wasm_module_id_async_alloc_and_write",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let api_that = that.cst_decode();
+            let api_data = data.cst_decode();
+            move |context| {
+                transform_result_dco::<_, _, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::GrainWasmModuleId::async_alloc_and_write(
+                            &api_that, api_data,
+                        )?;
+                        Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__grain_wasm_module_id_async_dealloc_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    that: impl CstDecode<crate::api::GrainWasmModuleId>,
+    ptr: impl CstDecode<i32>,
+    len: impl CstDecode<i32>,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::DcoCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "grain_wasm_module_id_async_dealloc",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let api_that = that.cst_decode();
+            let api_ptr = ptr.cst_decode();
+            let api_len = len.cst_decode();
+            move |context| {
+                transform_result_dco::<_, _, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::GrainWasmModuleId::async_dealloc(
+                            &api_that, api_ptr, api_len,
+                        )?;
+                        Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__grain_wasm_module_id_async_last_error_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    that: impl CstDecode<crate::api::GrainWasmModuleId>,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::DcoCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "grain_wasm_module_id_async_last_error",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let api_that = that.cst_decode();
+            move |context| {
+                transform_result_dco::<_, _, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::GrainWasmModuleId::async_last_error(&api_that)?;
+                        Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__grain_wasm_module_id_async_take_result_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    that: impl CstDecode<crate::api::GrainWasmModuleId>,
+    handle: impl CstDecode<i32>,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::DcoCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "grain_wasm_module_id_async_take_result",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let api_that = that.cst_decode();
+            let api_handle = handle.cst_decode();
+            move |context| {
+                transform_result_dco::<_, _, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::GrainWasmModuleId::async_take_result(
+                            &api_that, api_handle,
+                        )?;
+                        Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__grain_wasm_module_id_call_function_by_name_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    that: impl CstDecode<crate::api::GrainWasmModuleId>,
+    name: impl CstDecode<String>,
+    args: impl CstDecode<Vec<crate::types::WasmVal>>,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::DcoCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "grain_wasm_module_id_call_function_by_name",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let api_that = that.cst_decode();
+            let api_name = name.cst_decode();
+            let api_args = args.cst_decode();
+            move |context| {
+                transform_result_dco::<_, _, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::GrainWasmModuleId::call_function_by_name(
+                            &api_that, api_name, api_args,
+                        )?;
+                        Ok(output_ok)
+                    })(),
+                )
+            }
         },
     )
 }
@@ -761,6 +917,34 @@ fn wire__crate__api__grain_wasm_module_id_dispose_impl(
                 transform_result_dco::<_, _, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || {
                         let output_ok = crate::api::GrainWasmModuleId::dispose(&api_that)?;
+                        Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__grain_wasm_module_id_enable_host_calls_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    that: impl CstDecode<crate::api::GrainWasmModuleId>,
+    sink: impl CstDecode<
+        StreamSink<crate::types::HostCallEvent, flutter_rust_bridge::for_generated::DcoCodec>,
+    >,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::DcoCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "grain_wasm_module_id_enable_host_calls",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let api_that = that.cst_decode();
+            let api_sink = sink.cst_decode();
+            move |context| {
+                transform_result_dco::<_, _, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok =
+                            crate::api::GrainWasmModuleId::enable_host_calls(&api_that, api_sink)?;
                         Ok(output_ok)
                     })(),
                 )
@@ -1593,6 +1777,42 @@ fn wire__crate__api__grain_wasmtime_features_impl(
         },
     )
 }
+fn wire__crate__api__host_memory_pointer_impl(
+    call_id: impl CstDecode<i64>,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::DcoCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "host_memory_pointer",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let api_call_id = call_id.cst_decode();
+            transform_result_dco::<_, _, ()>((move || {
+                let output_ok = Result::<_, ()>::Ok(crate::api::host_memory_pointer(api_call_id))?;
+                Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__host_memory_size_impl(
+    call_id: impl CstDecode<i64>,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::DcoCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "host_memory_size",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let api_call_id = call_id.cst_decode();
+            transform_result_dco::<_, _, ()>((move || {
+                let output_ok = Result::<_, ()>::Ok(crate::api::host_memory_size(api_call_id))?;
+                Ok(output_ok)
+            })())
+        },
+    )
+}
 fn wire__crate__api__module_builder_impl(
     module: impl CstDecode<crate::api::CompiledModule>,
     num_threads: impl CstDecode<Option<u32>>,
@@ -1647,6 +1867,76 @@ fn wire__crate__api__parse_wat_format_impl(
                     })(),
                 )
             }
+        },
+    )
+}
+fn wire__crate__api__post_event_response_impl(
+    module_id: impl CstDecode<u32>,
+    handle: impl CstDecode<i32>,
+    response: impl CstDecode<String>,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::DcoCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "post_event_response",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let api_module_id = module_id.cst_decode();
+            let api_handle = handle.cst_decode();
+            let api_response = response.cst_decode();
+            transform_result_dco::<_, _, flutter_rust_bridge::for_generated::anyhow::Error>(
+                (move || {
+                    let output_ok =
+                        crate::api::post_event_response(api_module_id, api_handle, api_response)?;
+                    Ok(output_ok)
+                })(),
+            )
+        },
+    )
+}
+fn wire__crate__api__set_event_wait_function_id_impl(
+    module_id: impl CstDecode<u32>,
+    function_id: impl CstDecode<u32>,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::DcoCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "set_event_wait_function_id",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let api_module_id = module_id.cst_decode();
+            let api_function_id = function_id.cst_decode();
+            transform_result_dco::<_, _, flutter_rust_bridge::for_generated::anyhow::Error>(
+                (move || {
+                    let output_ok =
+                        crate::api::set_event_wait_function_id(api_module_id, api_function_id)?;
+                    Ok(output_ok)
+                })(),
+            )
+        },
+    )
+}
+fn wire__crate__api__submit_host_result_impl(
+    call_id: impl CstDecode<i64>,
+    results: impl CstDecode<Vec<crate::types::WasmVal>>,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::DcoCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "submit_host_result",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let api_call_id = call_id.cst_decode();
+            let api_results = results.cst_decode();
+            transform_result_dco::<_, _, flutter_rust_bridge::for_generated::anyhow::Error>(
+                (move || {
+                    let output_ok = crate::api::submit_host_result(api_call_id, api_results)?;
+                    Ok(output_ok)
+                })(),
+            )
         },
     )
 }
@@ -1852,6 +2142,16 @@ impl SseDecode for RustOpaqueNom<WFunc> {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut inner = <usize>::sse_decode(deserializer);
         return unsafe { decode_rust_opaque_nom(inner) };
+    }
+}
+
+impl SseDecode
+    for StreamSink<crate::types::HostCallEvent, flutter_rust_bridge::for_generated::DcoCodec>
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <String>::sse_decode(deserializer);
+        return StreamSink::deserialize(inner);
     }
 }
 
@@ -2117,6 +2417,28 @@ impl SseDecode for crate::config::GrainWasmtimeFeatures {
             is_browser: var_isBrowser,
             supported_features: var_supportedFeatures,
             default_features: var_defaultFeatures,
+        };
+    }
+}
+
+impl SseDecode for crate::types::HostCallEvent {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_callId = <i64>::sse_decode(deserializer);
+        let mut var_functionId = <u32>::sse_decode(deserializer);
+        let mut var_args = <Vec<crate::types::WasmVal>>::sse_decode(deserializer);
+        let mut var_numResults = <u32>::sse_decode(deserializer);
+        let mut var_moduleId = <u32>::sse_decode(deserializer);
+        let mut var_memoryPtr = <i64>::sse_decode(deserializer);
+        let mut var_memorySize = <i64>::sse_decode(deserializer);
+        return crate::types::HostCallEvent {
+            call_id: var_callId,
+            function_id: var_functionId,
+            args: var_args,
+            num_results: var_numResults,
+            module_id: var_moduleId,
+            memory_ptr: var_memoryPtr,
+            memory_size: var_memorySize,
         };
     }
 }
@@ -2406,6 +2728,17 @@ impl SseDecode for crate::types::ModuleImportDesc {
             name: var_name,
             ty: var_ty,
         };
+    }
+}
+
+impl SseDecode for Option<String> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<String>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
     }
 }
 
@@ -3165,6 +3498,29 @@ impl flutter_rust_bridge::IntoIntoDart<crate::config::GrainWasmtimeFeatures>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::types::HostCallEvent {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.call_id.into_into_dart().into_dart(),
+            self.function_id.into_into_dart().into_dart(),
+            self.args.into_into_dart().into_dart(),
+            self.num_results.into_into_dart().into_dart(),
+            self.module_id.into_into_dart().into_dart(),
+            self.memory_ptr.into_into_dart().into_dart(),
+            self.memory_size.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::types::HostCallEvent {}
+impl flutter_rust_bridge::IntoIntoDart<crate::types::HostCallEvent>
+    for crate::types::HostCallEvent
+{
+    fn into_into_dart(self) -> crate::types::HostCallEvent {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::types::MemoryTy {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -3724,6 +4080,15 @@ impl SseEncode for RustOpaqueNom<WFunc> {
     }
 }
 
+impl SseEncode
+    for StreamSink<crate::types::HostCallEvent, flutter_rust_bridge::for_generated::DcoCodec>
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        unimplemented!("")
+    }
+}
+
 impl SseEncode for StreamSink<Vec<u8>, flutter_rust_bridge::for_generated::DcoCodec> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -3957,6 +4322,19 @@ impl SseEncode for crate::config::GrainWasmtimeFeatures {
     }
 }
 
+impl SseEncode for crate::types::HostCallEvent {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i64>::sse_encode(self.call_id, serializer);
+        <u32>::sse_encode(self.function_id, serializer);
+        <Vec<crate::types::WasmVal>>::sse_encode(self.args, serializer);
+        <u32>::sse_encode(self.num_results, serializer);
+        <u32>::sse_encode(self.module_id, serializer);
+        <i64>::sse_encode(self.memory_ptr, serializer);
+        <i64>::sse_encode(self.memory_size, serializer);
+    }
+}
+
 impl SseEncode for i32 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -4160,6 +4538,16 @@ impl SseEncode for crate::types::ModuleImportDesc {
         <String>::sse_encode(self.module, serializer);
         <String>::sse_encode(self.name, serializer);
         <crate::types::ExternalType>::sse_encode(self.ty, serializer);
+    }
+}
+
+impl SseEncode for Option<String> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <String>::sse_encode(value, serializer);
+        }
     }
 }
 
@@ -4609,6 +4997,20 @@ mod io {
             unsafe { decode_rust_opaque_nom(self as _) }
         }
     }
+    impl
+        CstDecode<
+            StreamSink<crate::types::HostCallEvent, flutter_rust_bridge::for_generated::DcoCodec>,
+        > for *mut wire_cst_list_prim_u_8_strict
+    {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(
+            self,
+        ) -> StreamSink<crate::types::HostCallEvent, flutter_rust_bridge::for_generated::DcoCodec>
+        {
+            let raw: String = self.cst_decode();
+            StreamSink::deserialize(raw)
+        }
+    }
     impl CstDecode<StreamSink<Vec<u8>, flutter_rust_bridge::for_generated::DcoCodec>>
         for *mut wire_cst_list_prim_u_8_strict
     {
@@ -4935,6 +5337,20 @@ mod io {
                 is_browser: self.is_browser.cst_decode(),
                 supported_features: self.supported_features.cst_decode(),
                 default_features: self.default_features.cst_decode(),
+            }
+        }
+    }
+    impl CstDecode<crate::types::HostCallEvent> for wire_cst_host_call_event {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(self) -> crate::types::HostCallEvent {
+            crate::types::HostCallEvent {
+                call_id: self.call_id.cst_decode(),
+                function_id: self.function_id.cst_decode(),
+                args: self.args.cst_decode(),
+                num_results: self.num_results.cst_decode(),
+                module_id: self.module_id.cst_decode(),
+                memory_ptr: self.memory_ptr.cst_decode(),
+                memory_size: self.memory_size.cst_decode(),
             }
         }
     }
@@ -5485,6 +5901,24 @@ mod io {
             Self::new_with_null_ptr()
         }
     }
+    impl NewWithNullPtr for wire_cst_host_call_event {
+        fn new_with_null_ptr() -> Self {
+            Self {
+                call_id: Default::default(),
+                function_id: Default::default(),
+                args: core::ptr::null_mut(),
+                num_results: Default::default(),
+                module_id: Default::default(),
+                memory_ptr: Default::default(),
+                memory_size: Default::default(),
+            }
+        }
+    }
+    impl Default for wire_cst_host_call_event {
+        fn default() -> Self {
+            Self::new_with_null_ptr()
+        }
+    }
     impl NewWithNullPtr for wire_cst_memory_ty {
         fn new_with_null_ptr() -> Self {
             Self {
@@ -5939,6 +6373,13 @@ mod io {
     }
 
     #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_grain_engine_wire__crate__api__grain_wasm_instance_id_refresh_memory_view(
+        that: *mut wire_cst_grain_wasm_instance_id,
+    ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
+        wire__crate__api__grain_wasm_instance_id_refresh_memory_view_impl(that)
+    }
+
+    #[unsafe(no_mangle)]
     pub extern "C" fn frbgen_grain_engine_wire__crate__api__grain_wasm_instance_id_set_epoch_deadline_ticks(
         that: *mut wire_cst_grain_wasm_instance_id,
         ticks: i64,
@@ -5952,6 +6393,52 @@ mod io {
         delta: i64,
     ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
         wire__crate__api__grain_wasm_module_id_add_fuel_impl(that, delta)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_async_alloc_and_write(
+        port_: i64,
+        that: *mut wire_cst_grain_wasm_module_id,
+        data: *mut wire_cst_list_prim_u_8_loose,
+    ) {
+        wire__crate__api__grain_wasm_module_id_async_alloc_and_write_impl(port_, that, data)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_async_dealloc(
+        port_: i64,
+        that: *mut wire_cst_grain_wasm_module_id,
+        ptr: i32,
+        len: i32,
+    ) {
+        wire__crate__api__grain_wasm_module_id_async_dealloc_impl(port_, that, ptr, len)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_async_last_error(
+        port_: i64,
+        that: *mut wire_cst_grain_wasm_module_id,
+    ) {
+        wire__crate__api__grain_wasm_module_id_async_last_error_impl(port_, that)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_async_take_result(
+        port_: i64,
+        that: *mut wire_cst_grain_wasm_module_id,
+        handle: i32,
+    ) {
+        wire__crate__api__grain_wasm_module_id_async_take_result_impl(port_, that, handle)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_call_function_by_name(
+        port_: i64,
+        that: *mut wire_cst_grain_wasm_module_id,
+        name: *mut wire_cst_list_prim_u_8_strict,
+        args: *mut wire_cst_list_wasm_val,
+    ) {
+        wire__crate__api__grain_wasm_module_id_call_function_by_name_impl(port_, that, name, args)
     }
 
     #[unsafe(no_mangle)]
@@ -6049,6 +6536,15 @@ mod io {
         that: *mut wire_cst_grain_wasm_module_id,
     ) {
         wire__crate__api__grain_wasm_module_id_dispose_impl(port_, that)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_enable_host_calls(
+        port_: i64,
+        that: *mut wire_cst_grain_wasm_module_id,
+        sink: *mut wire_cst_list_prim_u_8_strict,
+    ) {
+        wire__crate__api__grain_wasm_module_id_enable_host_calls_impl(port_, that, sink)
     }
 
     #[unsafe(no_mangle)]
@@ -6344,6 +6840,20 @@ mod io {
     }
 
     #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_grain_engine_wire__crate__api__host_memory_pointer(
+        call_id: i64,
+    ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
+        wire__crate__api__host_memory_pointer_impl(call_id)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_grain_engine_wire__crate__api__host_memory_size(
+        call_id: i64,
+    ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
+        wire__crate__api__host_memory_size_impl(call_id)
+    }
+
+    #[unsafe(no_mangle)]
     pub extern "C" fn frbgen_grain_engine_wire__crate__api__module_builder(
         module: *mut wire_cst_compiled_module,
         num_threads: *mut u32,
@@ -6366,6 +6876,31 @@ mod io {
         wat: *mut wire_cst_list_prim_u_8_strict,
     ) {
         wire__crate__api__parse_wat_format_impl(port_, wat)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_grain_engine_wire__crate__api__post_event_response(
+        module_id: u32,
+        handle: i32,
+        response: *mut wire_cst_list_prim_u_8_strict,
+    ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
+        wire__crate__api__post_event_response_impl(module_id, handle, response)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_grain_engine_wire__crate__api__set_event_wait_function_id(
+        module_id: u32,
+        function_id: u32,
+    ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
+        wire__crate__api__set_event_wait_function_id_impl(module_id, function_id)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_grain_engine_wire__crate__api__submit_host_result(
+        call_id: i64,
+        results: *mut wire_cst_list_wasm_val,
+    ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
+        wire__crate__api__submit_host_result_impl(call_id, results)
     }
 
     #[unsafe(no_mangle)]
@@ -6947,6 +7482,17 @@ mod io {
     }
     #[repr(C)]
     #[derive(Clone, Copy)]
+    pub struct wire_cst_host_call_event {
+        call_id: i64,
+        function_id: u32,
+        args: *mut wire_cst_list_wasm_val,
+        num_results: u32,
+        module_id: u32,
+        memory_ptr: i64,
+        memory_size: i64,
+    }
+    #[repr(C)]
+    #[derive(Clone, Copy)]
     pub struct wire_cst_list_String {
         ptr: *mut *mut wire_cst_list_prim_u_8_strict,
         len: i32,
@@ -7287,6 +7833,19 @@ mod web {
             unimplemented!()
         }
     }
+    impl
+        CstDecode<
+            StreamSink<crate::types::HostCallEvent, flutter_rust_bridge::for_generated::DcoCodec>,
+        > for String
+    {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(
+            self,
+        ) -> StreamSink<crate::types::HostCallEvent, flutter_rust_bridge::for_generated::DcoCodec>
+        {
+            StreamSink::deserialize(self)
+        }
+    }
     impl CstDecode<StreamSink<Vec<u8>, flutter_rust_bridge::for_generated::DcoCodec>> for String {
         // Codec=Cst (C-struct based), see doc to use other codecs
         fn cst_decode(self) -> StreamSink<Vec<u8>, flutter_rust_bridge::for_generated::DcoCodec> {
@@ -7549,6 +8108,31 @@ mod web {
                 is_browser: self_.get(2).cst_decode(),
                 supported_features: self_.get(3).cst_decode(),
                 default_features: self_.get(4).cst_decode(),
+            }
+        }
+    }
+    impl CstDecode<crate::types::HostCallEvent>
+        for flutter_rust_bridge::for_generated::wasm_bindgen::JsValue
+    {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(self) -> crate::types::HostCallEvent {
+            let self_ = self
+                .dyn_into::<flutter_rust_bridge::for_generated::js_sys::Array>()
+                .unwrap();
+            assert_eq!(
+                self_.length(),
+                7,
+                "Expected 7 elements, got {}",
+                self_.length()
+            );
+            crate::types::HostCallEvent {
+                call_id: self_.get(0).cst_decode(),
+                function_id: self_.get(1).cst_decode(),
+                args: self_.get(2).cst_decode(),
+                num_results: self_.get(3).cst_decode(),
+                module_id: self_.get(4).cst_decode(),
+                memory_ptr: self_.get(5).cst_decode(),
+                memory_size: self_.get(6).cst_decode(),
             }
         }
     }
@@ -7850,6 +8434,12 @@ mod web {
                 name: self_.get(1).cst_decode(),
                 ty: self_.get(2).cst_decode(),
             }
+        }
+    }
+    impl CstDecode<Option<String>> for Option<String> {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(self) -> Option<String> {
+            self.map(CstDecode::cst_decode)
         }
     }
     impl CstDecode<crate::types::ParallelExec>
@@ -8172,6 +8762,19 @@ mod web {
             unsafe { decode_rust_opaque_nom((self.as_f64().unwrap() as usize) as _) }
         }
     }
+    impl
+        CstDecode<
+            StreamSink<crate::types::HostCallEvent, flutter_rust_bridge::for_generated::DcoCodec>,
+        > for flutter_rust_bridge::for_generated::wasm_bindgen::JsValue
+    {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(
+            self,
+        ) -> StreamSink<crate::types::HostCallEvent, flutter_rust_bridge::for_generated::DcoCodec>
+        {
+            StreamSink::deserialize(self.as_string().expect("should be a string"))
+        }
+    }
     impl CstDecode<StreamSink<Vec<u8>, flutter_rust_bridge::for_generated::DcoCodec>>
         for flutter_rust_bridge::for_generated::wasm_bindgen::JsValue
     {
@@ -8467,6 +9070,13 @@ mod web {
     }
 
     #[wasm_bindgen]
+    pub fn wire__crate__api__grain_wasm_instance_id_refresh_memory_view(
+        that: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
+    ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
+        wire__crate__api__grain_wasm_instance_id_refresh_memory_view_impl(that)
+    }
+
+    #[wasm_bindgen]
     pub fn wire__crate__api__grain_wasm_instance_id_set_epoch_deadline_ticks(
         that: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
         ticks: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
@@ -8480,6 +9090,52 @@ mod web {
         delta: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
     ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
         wire__crate__api__grain_wasm_module_id_add_fuel_impl(that, delta)
+    }
+
+    #[wasm_bindgen]
+    pub fn wire__crate__api__grain_wasm_module_id_async_alloc_and_write(
+        port_: flutter_rust_bridge::for_generated::MessagePort,
+        that: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
+        data: Box<[u8]>,
+    ) {
+        wire__crate__api__grain_wasm_module_id_async_alloc_and_write_impl(port_, that, data)
+    }
+
+    #[wasm_bindgen]
+    pub fn wire__crate__api__grain_wasm_module_id_async_dealloc(
+        port_: flutter_rust_bridge::for_generated::MessagePort,
+        that: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
+        ptr: i32,
+        len: i32,
+    ) {
+        wire__crate__api__grain_wasm_module_id_async_dealloc_impl(port_, that, ptr, len)
+    }
+
+    #[wasm_bindgen]
+    pub fn wire__crate__api__grain_wasm_module_id_async_last_error(
+        port_: flutter_rust_bridge::for_generated::MessagePort,
+        that: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
+    ) {
+        wire__crate__api__grain_wasm_module_id_async_last_error_impl(port_, that)
+    }
+
+    #[wasm_bindgen]
+    pub fn wire__crate__api__grain_wasm_module_id_async_take_result(
+        port_: flutter_rust_bridge::for_generated::MessagePort,
+        that: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
+        handle: i32,
+    ) {
+        wire__crate__api__grain_wasm_module_id_async_take_result_impl(port_, that, handle)
+    }
+
+    #[wasm_bindgen]
+    pub fn wire__crate__api__grain_wasm_module_id_call_function_by_name(
+        port_: flutter_rust_bridge::for_generated::MessagePort,
+        that: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
+        name: String,
+        args: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
+    ) {
+        wire__crate__api__grain_wasm_module_id_call_function_by_name_impl(port_, that, name, args)
     }
 
     #[wasm_bindgen]
@@ -8577,6 +9233,15 @@ mod web {
         that: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
     ) {
         wire__crate__api__grain_wasm_module_id_dispose_impl(port_, that)
+    }
+
+    #[wasm_bindgen]
+    pub fn wire__crate__api__grain_wasm_module_id_enable_host_calls(
+        port_: flutter_rust_bridge::for_generated::MessagePort,
+        that: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
+        sink: String,
+    ) {
+        wire__crate__api__grain_wasm_module_id_enable_host_calls_impl(port_, that, sink)
     }
 
     #[wasm_bindgen]
@@ -8872,6 +9537,20 @@ mod web {
     }
 
     #[wasm_bindgen]
+    pub fn wire__crate__api__host_memory_pointer(
+        call_id: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
+    ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
+        wire__crate__api__host_memory_pointer_impl(call_id)
+    }
+
+    #[wasm_bindgen]
+    pub fn wire__crate__api__host_memory_size(
+        call_id: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
+    ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
+        wire__crate__api__host_memory_size_impl(call_id)
+    }
+
+    #[wasm_bindgen]
     pub fn wire__crate__api__module_builder(
         module: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
         num_threads: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
@@ -8894,6 +9573,31 @@ mod web {
         wat: String,
     ) {
         wire__crate__api__parse_wat_format_impl(port_, wat)
+    }
+
+    #[wasm_bindgen]
+    pub fn wire__crate__api__post_event_response(
+        module_id: u32,
+        handle: i32,
+        response: String,
+    ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
+        wire__crate__api__post_event_response_impl(module_id, handle, response)
+    }
+
+    #[wasm_bindgen]
+    pub fn wire__crate__api__set_event_wait_function_id(
+        module_id: u32,
+        function_id: u32,
+    ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
+        wire__crate__api__set_event_wait_function_id_impl(module_id, function_id)
+    }
+
+    #[wasm_bindgen]
+    pub fn wire__crate__api__submit_host_result(
+        call_id: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
+        results: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
+    ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
+        wire__crate__api__submit_host_result_impl(call_id, results)
     }
 
     #[wasm_bindgen]

@@ -12,7 +12,7 @@ pub use wasmi::{Func, Global, GlobalType, Memory, Mutability, Table};
 use wasmtime::{Global, Memory, Table};
 
 #[allow(non_camel_case_types)]
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum WasmVal {
     /// Value of 32-bit signed or unsigned integer.
     i32(i32),
@@ -31,6 +31,14 @@ pub enum WasmVal {
 }
 
 impl WasmVal {
+    /// Returns the i32 payload for integer args (host callbacks only).
+    pub fn as_i32(&self) -> Option<i32> {
+        match self {
+            WasmVal::i32(v) => Some(*v),
+            _ => None,
+        }
+    }
+
     #[cfg(not(feature = "wasmtime"))]
     #[allow(clippy::wrong_self_convention)]
     pub fn to_value(self, ctx: impl AsContextMut) -> Value {
@@ -346,6 +354,28 @@ pub struct FunctionCall {
     pub function_pointer: usize,
     pub num_results: usize,
     pub worker_index: usize,
+}
+
+/// A host import the guest needs answered while running on a frb worker
+/// thread (v1 stage 1.4b). The Dart main isolate resolves it via the host
+/// capability table and calls `submit_host_result(call_id, results)`.
+#[derive(Debug)]
+pub struct HostCallEvent {
+    /// Correlates the reply; unique per host callback.
+    pub call_id: i64,
+    /// Index into the Dart-side host-function reference table.
+    pub function_id: u32,
+    /// Raw guest arguments (i32 etc.).
+    pub args: Vec<WasmVal>,
+    /// Number of results the guest expects back.
+    pub num_results: u32,
+    /// The guest instance the callback belongs to.
+    pub module_id: u32,
+    /// Guest linear-memory base pointer at dispatch time (0 = unknown). Lets
+    /// the host callback read guest memory without the store lock.
+    pub memory_ptr: i64,
+    /// Guest linear-memory size in bytes at dispatch time.
+    pub memory_size: i64,
 }
 
 #[derive(Debug)]

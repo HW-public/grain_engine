@@ -68,7 +68,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.12.0';
 
   @override
-  int get rustContentHash => -1061296530;
+  int get rustContentHash => 1929536176;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -180,6 +180,10 @@ abstract class RustLibApi extends BaseApi {
     required GrainWasmInstanceId that,
   });
 
+  void crateApiGrainWasmInstanceIdRefreshMemoryView({
+    required GrainWasmInstanceId that,
+  });
+
   void crateApiGrainWasmInstanceIdSetEpochDeadlineTicks({
     required GrainWasmInstanceId that,
     required PlatformInt64 ticks,
@@ -188,6 +192,32 @@ abstract class RustLibApi extends BaseApi {
   void crateApiGrainWasmModuleIdAddFuel({
     required GrainWasmModuleId that,
     required PlatformInt64 delta,
+  });
+
+  Future<int> crateApiGrainWasmModuleIdAsyncAllocAndWrite({
+    required GrainWasmModuleId that,
+    required List<int> data,
+  });
+
+  Future<void> crateApiGrainWasmModuleIdAsyncDealloc({
+    required GrainWasmModuleId that,
+    required int ptr,
+    required int len,
+  });
+
+  Future<String?> crateApiGrainWasmModuleIdAsyncLastError({
+    required GrainWasmModuleId that,
+  });
+
+  Future<String?> crateApiGrainWasmModuleIdAsyncTakeResult({
+    required GrainWasmModuleId that,
+    required int handle,
+  });
+
+  Future<List<WasmVal>> crateApiGrainWasmModuleIdCallFunctionByName({
+    required GrainWasmModuleId that,
+    required String name,
+    required List<WasmVal> args,
   });
 
   Future<List<WasmVal>> crateApiGrainWasmModuleIdCallFunctionHandle({
@@ -240,6 +270,10 @@ abstract class RustLibApi extends BaseApi {
   });
 
   Future<void> crateApiGrainWasmModuleIdDispose({
+    required GrainWasmModuleId that,
+  });
+
+  Stream<HostCallEvent> crateApiGrainWasmModuleIdEnableHostCalls({
     required GrainWasmModuleId that,
   });
 
@@ -425,6 +459,10 @@ abstract class RustLibApi extends BaseApi {
 
   GrainWasmtimeFeatures crateApiGrainWasmtimeFeatures();
 
+  PlatformInt64 crateApiHostMemoryPointer({required PlatformInt64 callId});
+
+  PlatformInt64 crateApiHostMemorySize({required PlatformInt64 callId});
+
   GrainWasmModuleId crateApiModuleBuilder({
     required CompiledModule module,
     int? numThreads,
@@ -434,6 +472,22 @@ abstract class RustLibApi extends BaseApi {
   });
 
   Future<Uint8List> crateApiParseWatFormat({required String wat});
+
+  void crateApiPostEventResponse({
+    required int moduleId,
+    required int handle,
+    required String response,
+  });
+
+  void crateApiSetEventWaitFunctionId({
+    required int moduleId,
+    required int functionId,
+  });
+
+  void crateApiSubmitHostResult({
+    required PlatformInt64 callId,
+    required List<WasmVal> results,
+  });
 
   WasmFeatures crateApiWasmFeaturesForConfig({required ModuleConfig config});
 
@@ -1051,6 +1105,36 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  void crateApiGrainWasmInstanceIdRefreshMemoryView({
+    required GrainWasmInstanceId that,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          var arg0 = cst_encode_box_autoadd_grain_wasm_instance_id(that);
+          return wire
+              .wire__crate__api__grain_wasm_instance_id_refresh_memory_view(
+                arg0,
+              );
+        },
+        codec: DcoCodec(
+          decodeSuccessData: dco_decode_unit,
+          decodeErrorData: dco_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGrainWasmInstanceIdRefreshMemoryViewConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGrainWasmInstanceIdRefreshMemoryViewConstMeta =>
+      const TaskConstMeta(
+        debugName: "grain_wasm_instance_id_refresh_memory_view",
+        argNames: ["that"],
+      );
+
+  @override
   void crateApiGrainWasmInstanceIdSetEpochDeadlineTicks({
     required GrainWasmInstanceId that,
     required PlatformInt64 ticks,
@@ -1114,6 +1198,176 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(
         debugName: "grain_wasm_module_id_add_fuel",
         argNames: ["that", "delta"],
+      );
+
+  @override
+  Future<int> crateApiGrainWasmModuleIdAsyncAllocAndWrite({
+    required GrainWasmModuleId that,
+    required List<int> data,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          var arg0 = cst_encode_box_autoadd_grain_wasm_module_id(that);
+          var arg1 = cst_encode_list_prim_u_8_loose(data);
+          return wire
+              .wire__crate__api__grain_wasm_module_id_async_alloc_and_write(
+                port_,
+                arg0,
+                arg1,
+              );
+        },
+        codec: DcoCodec(
+          decodeSuccessData: dco_decode_i_32,
+          decodeErrorData: dco_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGrainWasmModuleIdAsyncAllocAndWriteConstMeta,
+        argValues: [that, data],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGrainWasmModuleIdAsyncAllocAndWriteConstMeta =>
+      const TaskConstMeta(
+        debugName: "grain_wasm_module_id_async_alloc_and_write",
+        argNames: ["that", "data"],
+      );
+
+  @override
+  Future<void> crateApiGrainWasmModuleIdAsyncDealloc({
+    required GrainWasmModuleId that,
+    required int ptr,
+    required int len,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          var arg0 = cst_encode_box_autoadd_grain_wasm_module_id(that);
+          var arg1 = cst_encode_i_32(ptr);
+          var arg2 = cst_encode_i_32(len);
+          return wire.wire__crate__api__grain_wasm_module_id_async_dealloc(
+            port_,
+            arg0,
+            arg1,
+            arg2,
+          );
+        },
+        codec: DcoCodec(
+          decodeSuccessData: dco_decode_unit,
+          decodeErrorData: dco_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGrainWasmModuleIdAsyncDeallocConstMeta,
+        argValues: [that, ptr, len],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGrainWasmModuleIdAsyncDeallocConstMeta =>
+      const TaskConstMeta(
+        debugName: "grain_wasm_module_id_async_dealloc",
+        argNames: ["that", "ptr", "len"],
+      );
+
+  @override
+  Future<String?> crateApiGrainWasmModuleIdAsyncLastError({
+    required GrainWasmModuleId that,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          var arg0 = cst_encode_box_autoadd_grain_wasm_module_id(that);
+          return wire.wire__crate__api__grain_wasm_module_id_async_last_error(
+            port_,
+            arg0,
+          );
+        },
+        codec: DcoCodec(
+          decodeSuccessData: dco_decode_opt_String,
+          decodeErrorData: dco_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGrainWasmModuleIdAsyncLastErrorConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGrainWasmModuleIdAsyncLastErrorConstMeta =>
+      const TaskConstMeta(
+        debugName: "grain_wasm_module_id_async_last_error",
+        argNames: ["that"],
+      );
+
+  @override
+  Future<String?> crateApiGrainWasmModuleIdAsyncTakeResult({
+    required GrainWasmModuleId that,
+    required int handle,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          var arg0 = cst_encode_box_autoadd_grain_wasm_module_id(that);
+          var arg1 = cst_encode_i_32(handle);
+          return wire.wire__crate__api__grain_wasm_module_id_async_take_result(
+            port_,
+            arg0,
+            arg1,
+          );
+        },
+        codec: DcoCodec(
+          decodeSuccessData: dco_decode_opt_String,
+          decodeErrorData: dco_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGrainWasmModuleIdAsyncTakeResultConstMeta,
+        argValues: [that, handle],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGrainWasmModuleIdAsyncTakeResultConstMeta =>
+      const TaskConstMeta(
+        debugName: "grain_wasm_module_id_async_take_result",
+        argNames: ["that", "handle"],
+      );
+
+  @override
+  Future<List<WasmVal>> crateApiGrainWasmModuleIdCallFunctionByName({
+    required GrainWasmModuleId that,
+    required String name,
+    required List<WasmVal> args,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          var arg0 = cst_encode_box_autoadd_grain_wasm_module_id(that);
+          var arg1 = cst_encode_String(name);
+          var arg2 = cst_encode_list_wasm_val(args);
+          return wire
+              .wire__crate__api__grain_wasm_module_id_call_function_by_name(
+                port_,
+                arg0,
+                arg1,
+                arg2,
+              );
+        },
+        codec: DcoCodec(
+          decodeSuccessData: dco_decode_list_wasm_val,
+          decodeErrorData: dco_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGrainWasmModuleIdCallFunctionByNameConstMeta,
+        argValues: [that, name, args],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGrainWasmModuleIdCallFunctionByNameConstMeta =>
+      const TaskConstMeta(
+        debugName: "grain_wasm_module_id_call_function_by_name",
+        argNames: ["that", "name", "args"],
       );
 
   @override
@@ -1446,6 +1700,43 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(
         debugName: "grain_wasm_module_id_dispose",
         argNames: ["that"],
+      );
+
+  @override
+  Stream<HostCallEvent> crateApiGrainWasmModuleIdEnableHostCalls({
+    required GrainWasmModuleId that,
+  }) {
+    final sink = RustStreamSink<HostCallEvent>();
+    unawaited(
+      handler.executeNormal(
+        NormalTask(
+          callFfi: (port_) {
+            var arg0 = cst_encode_box_autoadd_grain_wasm_module_id(that);
+            var arg1 = cst_encode_StreamSink_host_call_event_Dco(sink);
+            return wire
+                .wire__crate__api__grain_wasm_module_id_enable_host_calls(
+                  port_,
+                  arg0,
+                  arg1,
+                );
+          },
+          codec: DcoCodec(
+            decodeSuccessData: dco_decode_unit,
+            decodeErrorData: dco_decode_AnyhowException,
+          ),
+          constMeta: kCrateApiGrainWasmModuleIdEnableHostCallsConstMeta,
+          argValues: [that, sink],
+          apiImpl: this,
+        ),
+      ),
+    );
+    return sink.stream;
+  }
+
+  TaskConstMeta get kCrateApiGrainWasmModuleIdEnableHostCallsConstMeta =>
+      const TaskConstMeta(
+        debugName: "grain_wasm_module_id_enable_host_calls",
+        argNames: ["that", "sink"],
       );
 
   @override
@@ -2598,6 +2889,52 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "grain_wasmtime_features", argNames: []);
 
   @override
+  PlatformInt64 crateApiHostMemoryPointer({required PlatformInt64 callId}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          var arg0 = cst_encode_i_64(callId);
+          return wire.wire__crate__api__host_memory_pointer(arg0);
+        },
+        codec: DcoCodec(
+          decodeSuccessData: dco_decode_i_64,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiHostMemoryPointerConstMeta,
+        argValues: [callId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiHostMemoryPointerConstMeta => const TaskConstMeta(
+    debugName: "host_memory_pointer",
+    argNames: ["callId"],
+  );
+
+  @override
+  PlatformInt64 crateApiHostMemorySize({required PlatformInt64 callId}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          var arg0 = cst_encode_i_64(callId);
+          return wire.wire__crate__api__host_memory_size(arg0);
+        },
+        codec: DcoCodec(
+          decodeSuccessData: dco_decode_i_64,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiHostMemorySizeConstMeta,
+        argValues: [callId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiHostMemorySizeConstMeta =>
+      const TaskConstMeta(debugName: "host_memory_size", argNames: ["callId"]);
+
+  @override
   GrainWasmModuleId crateApiModuleBuilder({
     required CompiledModule module,
     int? numThreads,
@@ -2670,6 +3007,93 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   TaskConstMeta get kCrateApiParseWatFormatConstMeta =>
       const TaskConstMeta(debugName: "parse_wat_format", argNames: ["wat"]);
+
+  @override
+  void crateApiPostEventResponse({
+    required int moduleId,
+    required int handle,
+    required String response,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          var arg0 = cst_encode_u_32(moduleId);
+          var arg1 = cst_encode_i_32(handle);
+          var arg2 = cst_encode_String(response);
+          return wire.wire__crate__api__post_event_response(arg0, arg1, arg2);
+        },
+        codec: DcoCodec(
+          decodeSuccessData: dco_decode_unit,
+          decodeErrorData: dco_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiPostEventResponseConstMeta,
+        argValues: [moduleId, handle, response],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiPostEventResponseConstMeta => const TaskConstMeta(
+    debugName: "post_event_response",
+    argNames: ["moduleId", "handle", "response"],
+  );
+
+  @override
+  void crateApiSetEventWaitFunctionId({
+    required int moduleId,
+    required int functionId,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          var arg0 = cst_encode_u_32(moduleId);
+          var arg1 = cst_encode_u_32(functionId);
+          return wire.wire__crate__api__set_event_wait_function_id(arg0, arg1);
+        },
+        codec: DcoCodec(
+          decodeSuccessData: dco_decode_unit,
+          decodeErrorData: dco_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiSetEventWaitFunctionIdConstMeta,
+        argValues: [moduleId, functionId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSetEventWaitFunctionIdConstMeta =>
+      const TaskConstMeta(
+        debugName: "set_event_wait_function_id",
+        argNames: ["moduleId", "functionId"],
+      );
+
+  @override
+  void crateApiSubmitHostResult({
+    required PlatformInt64 callId,
+    required List<WasmVal> results,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          var arg0 = cst_encode_i_64(callId);
+          var arg1 = cst_encode_list_wasm_val(results);
+          return wire.wire__crate__api__submit_host_result(arg0, arg1);
+        },
+        codec: DcoCodec(
+          decodeSuccessData: dco_decode_unit,
+          decodeErrorData: dco_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiSubmitHostResultConstMeta,
+        argValues: [callId, results],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSubmitHostResultConstMeta => const TaskConstMeta(
+    debugName: "submit_host_result",
+    argNames: ["callId", "results"],
+  );
 
   @override
   WasmFeatures crateApiWasmFeaturesForConfig({required ModuleConfig config}) {
@@ -2796,6 +3220,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   WFunc dco_decode_RustOpaque_WFunc(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return WFuncImpl.frbInternalDcoDecode(raw as List<dynamic>);
+  }
+
+  @protected
+  RustStreamSink<HostCallEvent> dco_decode_StreamSink_host_call_event_Dco(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    throw UnimplementedError();
   }
 
   @protected
@@ -3169,6 +3601,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  HostCallEvent dco_decode_host_call_event(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    return HostCallEvent(
+      callId: dco_decode_i_64(arr[0]),
+      functionId: dco_decode_u_32(arr[1]),
+      args: dco_decode_list_wasm_val(arr[2]),
+      numResults: dco_decode_u_32(arr[3]),
+      moduleId: dco_decode_u_32(arr[4]),
+      memoryPtr: dco_decode_i_64(arr[5]),
+      memorySize: dco_decode_i_64(arr[6]),
+    );
+  }
+
+  @protected
   int dco_decode_i_32(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as int;
@@ -3368,6 +3817,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       name: dco_decode_String(arr[1]),
       ty: dco_decode_external_type(arr[2]),
     );
+  }
+
+  @protected
+  String? dco_decode_opt_String(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_String(raw);
   }
 
   @protected
@@ -3737,6 +4192,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       sse_decode_usize(deserializer),
       sse_decode_i_32(deserializer),
     );
+  }
+
+  @protected
+  RustStreamSink<HostCallEvent> sse_decode_StreamSink_host_call_event_Dco(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    throw UnimplementedError('Unreachable ()');
   }
 
   @protected
@@ -4118,6 +4581,27 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  HostCallEvent sse_decode_host_call_event(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_callId = sse_decode_i_64(deserializer);
+    var var_functionId = sse_decode_u_32(deserializer);
+    var var_args = sse_decode_list_wasm_val(deserializer);
+    var var_numResults = sse_decode_u_32(deserializer);
+    var var_moduleId = sse_decode_u_32(deserializer);
+    var var_memoryPtr = sse_decode_i_64(deserializer);
+    var var_memorySize = sse_decode_i_64(deserializer);
+    return HostCallEvent(
+      callId: var_callId,
+      functionId: var_functionId,
+      args: var_args,
+      numResults: var_numResults,
+      moduleId: var_moduleId,
+      memoryPtr: var_memoryPtr,
+      memorySize: var_memorySize,
+    );
+  }
+
+  @protected
   int sse_decode_i_32(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return deserializer.buffer.getInt32();
@@ -4409,6 +4893,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_name = sse_decode_String(deserializer);
     var var_ty = sse_decode_external_type(deserializer);
     return ModuleImportDesc(module: var_module, name: var_name, ty: var_ty);
+  }
+
+  @protected
+  String? sse_decode_opt_String(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_String(deserializer));
+    } else {
+      return null;
+    }
   }
 
   @protected
@@ -5010,6 +5505,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_StreamSink_host_call_event_Dco(
+    RustStreamSink<HostCallEvent> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(
+      self.setupAndSerialize(
+        codec: DcoCodec(
+          decodeSuccessData: dco_decode_host_call_event,
+          decodeErrorData: dco_decode_AnyhowException,
+        ),
+      ),
+      serializer,
+    );
+  }
+
+  @protected
   void sse_encode_StreamSink_list_prim_u_8_strict_Dco(
     RustStreamSink<Uint8List> self,
     SseSerializer serializer,
@@ -5407,6 +5919,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_host_call_event(
+    HostCallEvent self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_64(self.callId, serializer);
+    sse_encode_u_32(self.functionId, serializer);
+    sse_encode_list_wasm_val(self.args, serializer);
+    sse_encode_u_32(self.numResults, serializer);
+    sse_encode_u_32(self.moduleId, serializer);
+    sse_encode_i_64(self.memoryPtr, serializer);
+    sse_encode_i_64(self.memorySize, serializer);
+  }
+
+  @protected
   void sse_encode_i_32(int self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     serializer.buffer.putInt32(self);
@@ -5639,6 +6166,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.module, serializer);
     sse_encode_String(self.name, serializer);
     sse_encode_external_type(self.ty, serializer);
+  }
+
+  @protected
+  void sse_encode_opt_String(String? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_String(self, serializer);
+    }
   }
 
   @protected

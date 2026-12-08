@@ -8,7 +8,7 @@ use anyhow::{Ok, Result};
 use flutter_rust_bridge::{frb, DartAbi, IntoDart};
 use once_cell::sync::Lazy;
 use std::io::Write;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 pub use std::sync::{Mutex, RwLock};
 use std::{cell::RefCell, collections::HashMap, fs, sync::Arc};
@@ -26,13 +26,154 @@ static REGISTRY: Lazy<RwLock<HashMap<u32, Arc<Mutex<WasmiModuleImpl>>>>> =
     Lazy::new(|| RwLock::new(HashMap::new()));
 static NEXT_ID: AtomicU32 = AtomicU32::new(0);
 
+// ---- Async host-call transport (v1 stage 1.4b) ----------------------------
+//
+// While a guest call runs on a frb worker thread, host imports must be
+// answered by the Dart main isolate: the guest thread emits a HostCall, the
+// main isolate runs the host function, then submits the result over a
+// mpsc channel. Everything below is lock-free w.r.t. REGISTRY/instance locks
+// so neither side can deadlock the other.
+
+static NEXT_CALL_ID: AtomicU64 = AtomicU64::new(1);
+
+pub use crate::types::HostCallEvent;
+
+/// Live guest executions keyed by call id: lets the main isolate's host
+/// callbacks read/write guest linear memory without taking the instance lock.
+struct LiveExecution {
+    memory_ptr: AtomicI64,
+    memory_size: AtomicU64,
+}
+
+static LIVE_EXECUTIONS: Lazy<RwLock<HashMap<u64, Arc<LiveExecution>>>> =
+    Lazy::new(|| RwLock::new(HashMap::new()));
+
+/// Reply senders for calls waiting on the Dart side, keyed by call id.
+/// `submit_host_result` touches only this map (never REGISTRY).
+static CALL_REPLIES: Lazy<RwLock<HashMap<u64, Sender<Vec<WasmVal>>>>> =
+    Lazy::new(|| RwLock::new(HashMap::new()));
+
+/// Dart-side host callbacks for one instance (set on the first async guest call).
+type HostCallSink = Arc<Mutex<StreamSink<HostCallEvent>>>;
+static HOST_CALL_SINKS: Lazy<RwLock<HashMap<u32, HostCallSink>>> =
+    Lazy::new(|| RwLock::new(HashMap::new()));
+
+/// Completed capability responses handed to a worker running an async guest
+/// call, so `grain_event_wait` can copy them into guest memory without the
+/// Dart isolate taking the store lock (v1 stage 1.4b). module_id → handle → JSON.
+type EventResponses = Arc<Mutex<HashMap<i32, String>>>;
+static EVENT_RESPONSES: Lazy<RwLock<HashMap<u32, EventResponses>>> =
+    Lazy::new(|| RwLock::new(HashMap::new()));
+
+/// Function ids (Dart reference-table ids) that correspond to
+/// `grain_event_wait`, per module. Those imports are answered natively on the
+/// worker thread instead of round-tripping to the Dart isolate.
+static EVENT_WAIT_FN_IDS: Lazy<RwLock<HashMap<u32, u32>>> =
+    Lazy::new(|| RwLock::new(HashMap::new()));
+
+#[frb(sync)]
+pub fn set_event_wait_function_id(module_id: u32, function_id: u32) -> Result<()> {
+    EVENT_WAIT_FN_IDS
+        .write()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(module_id, function_id);
+    Ok(())
+}
+
+fn is_event_wait_fn(module_id: u32, function_id: u32) -> bool {
+    EVENT_WAIT_FN_IDS
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&module_id)
+        .map(|id| *id == function_id)
+        .unwrap_or(false)
+}
+
+/// Publishes a completed capability response so `grain_event_wait` can pick
+/// it up on the worker thread (called by the Dart capability layer).
+#[frb(sync)]
+pub fn post_event_response(module_id: u32, handle: i32, response: String) -> Result<()> {
+    let map = EVENT_RESPONSES
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&module_id)
+        .cloned();
+    if let Some(map) = map {
+        map.lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(handle, response);
+    }
+    Ok(())
+}
+
+fn host_call_sink(module_id: u32) -> Option<HostCallSink> {
+    HOST_CALL_SINKS
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&module_id)
+        .cloned()
+}
+
+fn live_memory(call_id: u64) -> Option<(i64, u64)> {
+    LIVE_EXECUTIONS
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&call_id)
+        .map(|e| {
+            (
+                e.memory_ptr.load(Ordering::Relaxed),
+                e.memory_size.load(Ordering::Relaxed),
+            )
+        })
+}
+
+#[frb(sync)]
+pub fn host_memory_pointer(call_id: i64) -> i64 {
+    live_memory(call_id.try_into().unwrap_or(0))
+        .map(|(p, _)| p)
+        .unwrap_or(-1)
+}
+
 thread_local!(static STORE: RefCell<Option<WasmiModuleImpl>> = const { RefCell::new(None) });
+
+// True on a frb thread-pool thread running an async guest call. Dart native
+// callbacks are illegal there (`Cannot invoke native callback outside an
+// isolate`), so host imports MUST go through the `HostCallEvent` transport.
+thread_local!(static EXECUTING_ASYNC: RefCell<bool> = const { RefCell::new(false) });
+
+fn executing_async() -> bool {
+    EXECUTING_ASYNC.with(|f| *f.borrow())
+}
+
+struct ExecutingAsyncGuard(bool);
+
+impl ExecutingAsyncGuard {
+    fn install() -> Self {
+        let previous = EXECUTING_ASYNC.with(|f| f.replace(true));
+        Self(previous)
+    }
+}
+
+impl Drop for ExecutingAsyncGuard {
+    fn drop(&mut self) {
+        let previous = self.0;
+        EXECUTING_ASYNC.with(|f| *f.borrow_mut() = previous);
+    }
+}
 
 /// One guest call active on this thread: which instance it belongs to and, while
 /// a Dart host callback is running, the store borrow lent to re-entrant stubs.
 struct ActiveCall {
     module_id: u32,
     lent: Option<*mut ()>,
+}
+
+/// The Send-able slice of an in-flight call, stored on `StoreState` so
+/// host-call dispatch (which runs on the guest thread) can find it.
+#[derive(Clone)]
+struct CallCtx {
+    module_id: u32,
+    call_id: u64,
 }
 
 thread_local! {
@@ -256,6 +397,12 @@ struct StoreState {
     limiter: MemoryLimiter,
     /// Epoch ticks granted to the next guest call (`None` = epoch off).
     epoch_ticks: Option<u64>,
+    /// The async host-call in flight for this store, if any (v1 stage 1.4b).
+    current_call: Option<CallCtx>,
+    /// Cached linear-memory base pointer and size, published to the Dart main
+    /// isolate so host callbacks can read guest memory without the store lock.
+    memory_ptr: AtomicI64,
+    memory_size: AtomicU64,
     // TODO: add to stdin?
 }
 
@@ -366,6 +513,9 @@ pub fn module_builder(
             functions: Default::default(),
             limiter,
             epoch_ticks: epoch_ticks_per_call,
+            current_call: None,
+            memory_ptr: AtomicI64::new(0),
+            memory_size: AtomicU64::new(0),
         },
     );
     store.limiter(|state| &mut state.limiter);
@@ -396,6 +546,9 @@ pub fn module_builder(
                         functions: Default::default(),
                         limiter,
                         epoch_ticks: epoch_ticks_per_call,
+                        current_call: None,
+                        memory_ptr: AtomicI64::new(0),
+                        memory_size: AtomicU64::new(0),
                     },
                 );
                 store.limiter(|state| &mut state.limiter);
@@ -540,6 +693,33 @@ impl GrainWasmInstanceId {
         l.into_iter()
             .map(|e| ModuleExportValue::from_export(e, &value.store))
             .collect()
+    }
+
+    /// Publishes the linear-memory base pointer/size so host callbacks running
+    /// on the Dart main isolate can read guest memory without taking the
+    /// instance lock (v1 stage 1.4b). Call after instantiate and after mem grow.
+    #[frb(sync)]
+    pub fn refresh_memory_view(&self) -> Result<()> {
+        let instance = registry_get(self.0);
+        let mut value = lock_instance(&instance);
+        let Some(instance) = value.instance else {
+            return Ok(());
+        };
+        if let Some(memory) = instance.get_memory(&mut value.store, "memory") {
+            let ptr = memory.data_ptr(&mut value.store) as usize as i64;
+            let size = memory.data_size(&mut value.store) as u64;
+            value
+                .store
+                .data_mut()
+                .memory_ptr
+                .store(ptr, Ordering::Relaxed);
+            value
+                .store
+                .data_mut()
+                .memory_size
+                .store(size, Ordering::Relaxed);
+        }
+        Ok(())
     }
 }
 
@@ -755,8 +935,24 @@ impl GrainWasmModuleId {
         })
     }
 
+    /// Installs the Dart-side host-call sink for this instance (v1 stage 1.4b).
+    /// After this, host imports fired on a worker thread are forwarded to the
+    /// Dart main isolate instead of calling Dart synchronously on the worker
+    /// (which would both block the UI and risk cross-thread FFI).
+    pub fn enable_host_calls(&self, sink: StreamSink<HostCallEvent>) -> Result<()> {
+        HOST_CALL_SINKS
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(self.0, Arc::new(Mutex::new(sink)));
+        Ok(())
+    }
+
     pub fn dispose(&self) -> Result<()> {
         REGISTRY
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&self.0);
+        HOST_CALL_SINKS
             .write()
             .unwrap_or_else(|e| e.into_inner())
             .remove(&self.0);
@@ -794,6 +990,7 @@ impl GrainWasmModuleId {
         self.call_guest(func, args)
     }
 
+    /// Runs a guest call on the current thread's borrowed store (sync path).
     fn call_guest(&self, func: Func, args: Vec<WasmVal>) -> Result<Vec<WasmVal>> {
         self.with_module_mut(|mut store| {
             // Refresh the epoch deadline before every guest call: with epoch
@@ -818,9 +1015,6 @@ impl GrainWasmModuleId {
     ///
     /// Stored on the store: `call_guest` refreshes the deadline from it before
     /// every guest call, so raw exported calls honour it too.
-    ///
-    /// Re-entrant calls (from a host callback) reuse the outer call's deadline
-    /// and must not touch the store here.
     #[frb(sync)]
     pub fn set_epoch_deadline_ticks(&self, ticks: i64) -> Result<()> {
         if is_reentrant(self.0) {
@@ -838,6 +1032,187 @@ impl GrainWasmModuleId {
             module.store.set_epoch_deadline(effective.max(1));
         }
         Ok(())
+    }
+
+    /// Polls `take_result(handle)` inside the instance lock and returns the
+    /// decoded result string when ready (async path, v1 stage 1.4b).
+    ///
+    /// Returns `None` when the guest is still pending. Doing the pointer read
+    /// and free here means the Dart main isolate never touches guest memory
+    /// while a worker thread holds the store lock (which would deadlock).
+    pub fn async_take_result(&self, handle: i32) -> Result<Option<String>> {
+        let instance = registry_get(self.0);
+        let mut value = lock_instance(&instance);
+        let inst = value
+            .instance
+            .ok_or_else(|| anyhow::anyhow!("instance not created"))?;
+        let take = inst
+            .get_func(&mut value.store, "take_result")
+            .ok_or_else(|| anyhow::anyhow!("missing take_result export"))?;
+        let inputs = [Value::I32(handle)];
+        let mut outputs = [Value::I32(0)];
+        take.call(&mut value.store, &inputs, &mut outputs)?;
+        let ptr = match outputs[0] {
+            Value::I32(p) if p > 0 => p as usize,
+            _ => return Ok(None),
+        };
+        let memory = inst
+            .get_memory(&mut value.store, "memory")
+            .ok_or_else(|| anyhow::anyhow!("plugin does not export linear memory"))?;
+        let data = memory.data(&value.store);
+        let start = ptr;
+        let end = data[start..]
+            .iter()
+            .position(|b| *b == 0)
+            .map(|n| start + n)
+            .unwrap_or(data.len());
+        let text = String::from_utf8_lossy(&data[start..end]).into_owned();
+        if let Some(free) = inst.get_func(&mut value.store, "free_result") {
+            let fin = [Value::I32(ptr as i32)];
+            let mut fout: [Value; 0] = [];
+            free.call(&mut value.store, &fin, &mut fout)?;
+        }
+        Ok(Some(text))
+    }
+
+    /// Reads `last_error()` inside the instance lock (async path).
+    pub fn async_last_error(&self) -> Result<Option<String>> {
+        let instance = registry_get(self.0);
+        let mut value = lock_instance(&instance);
+        let inst = value
+            .instance
+            .ok_or_else(|| anyhow::anyhow!("instance not created"))?;
+        let Some(err) = inst.get_func(&mut value.store, "last_error") else {
+            return Ok(None);
+        };
+        let inputs: [Value; 0] = [];
+        let mut outputs = [Value::I32(0)];
+        err.call(&mut value.store, &inputs, &mut outputs)?;
+        let ptr = match outputs[0] {
+            Value::I32(p) if p > 0 => p as usize,
+            _ => return Ok(None),
+        };
+        let memory = inst
+            .get_memory(&mut value.store, "memory")
+            .ok_or_else(|| anyhow::anyhow!("plugin does not export linear memory"))?;
+        let data = memory.data(&value.store);
+        let end = data[ptr..]
+            .iter()
+            .position(|b| *b == 0)
+            .map(|n| ptr + n)
+            .unwrap_or(data.len());
+        let text = String::from_utf8_lossy(&data[ptr..end]).into_owned();
+        if let Some(free) = inst.get_func(&mut value.store, "free_result") {
+            let fin = [Value::I32(ptr as i32)];
+            let mut fout: [Value; 0] = [];
+            free.call(&mut value.store, &fin, &mut fout)?;
+        }
+        Ok(Some(text))
+    }
+
+    /// Allocates `len` bytes in the guest and writes `data` + NUL into them
+    /// (async path). Returns the pointer, or a negative error code.
+    pub fn async_alloc_and_write(&self, data: Vec<u8>) -> Result<i32> {
+        let instance = registry_get(self.0);
+        let mut value = lock_instance(&instance);
+        let inst = value
+            .instance
+            .ok_or_else(|| anyhow::anyhow!("instance not created"))?;
+        let alloc = inst
+            .get_func(&mut value.store, "alloc")
+            .ok_or_else(|| anyhow::anyhow!("missing alloc export"))?;
+        let total = data.len() + 1;
+        let inputs = [Value::I32(total as i32)];
+        let mut outputs = [Value::I32(0)];
+        alloc.call(&mut value.store, &inputs, &mut outputs)?;
+        let ptr = match outputs[0] {
+            Value::I32(p) if p > 0 => p as usize,
+            _ => return Ok(-1),
+        };
+        let memory = inst
+            .get_memory(&mut value.store, "memory")
+            .ok_or_else(|| anyhow::anyhow!("plugin does not export linear memory"))?;
+        memory.write(&mut value.store, ptr, &data)?;
+        memory.write(&mut value.store, ptr + data.len(), &[0u8])?;
+        Ok(ptr as i32)
+    }
+
+    /// Frees a guest buffer previously returned by `alloc` (async path).
+    pub fn async_dealloc(&self, ptr: i32, len: i32) -> Result<()> {
+        let instance = registry_get(self.0);
+        let mut value = lock_instance(&instance);
+        let inst = value
+            .instance
+            .ok_or_else(|| anyhow::anyhow!("instance not created"))?;
+        if let Some(f) = inst.get_func(&mut value.store, "dealloc") {
+            let inputs = [Value::I32(ptr), Value::I32(len)];
+            let mut outputs: [Value; 0] = [];
+            f.call(&mut value.store, &inputs, &mut outputs)?;
+        }
+        Ok(())
+    }
+
+    /// Async guest call by export name (v1 stage 1.4b).
+    pub fn call_function_by_name(&self, name: String, args: Vec<WasmVal>) -> Result<Vec<WasmVal>> {
+        let instance = registry_get(self.0);
+        let mut value = lock_instance(&instance);
+        let inst = value.instance.unwrap();
+        let func = inst
+            .get_func(&mut value.store, &name)
+            .ok_or_else(|| anyhow::anyhow!("no such export: {name}"))?;
+        // Dispatch through the standard path; the instance lock is already
+        // held by this thread so `call_func`'s re-entrancy check does not fire
+        // (ACTIVE_CALLS is per-thread and empty here), and `call_guest`
+        // re-locks. Call the guest directly on this store instead.
+        self.call_guest_on_store(&mut value.store, func, args)
+    }
+
+    /// Runs one guest call directly on a store this thread already locks.
+    /// Used by [call_function_by_name] on a frb pool thread; never decodes
+    /// Dart opaques and never re-takes the instance lock.
+    fn call_guest_on_store(
+        &self,
+        store: &mut Store<StoreState>,
+        func: Func,
+        args: Vec<WasmVal>,
+    ) -> Result<Vec<WasmVal>> {
+        let call_id = host_call_sink(self.0).map(|_| NEXT_CALL_ID.fetch_add(1, Ordering::Relaxed));
+        let _async_guard = call_id.map(|_| ExecutingAsyncGuard::install());
+        let ticks = store.data().epoch_ticks.unwrap_or(0);
+        if ticks > 0 {
+            store.set_epoch_deadline(ticks);
+        }
+        let call = call_id.map(|id| {
+            let live = LiveExecution {
+                memory_ptr: AtomicI64::new(store.data().memory_ptr.load(Ordering::Relaxed)),
+                memory_size: AtomicU64::new(store.data().memory_size.load(Ordering::Relaxed)),
+            };
+            LIVE_EXECUTIONS
+                .write()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(id, Arc::new(live));
+            CallCtx {
+                module_id: self.0,
+                call_id: id,
+            }
+        });
+        store.data_mut().current_call = call.clone();
+        let inputs: Vec<Value> = args.into_iter().map(|v| v.to_val()).collect();
+        let mut outputs: Vec<Value> = func
+            .ty(&*store)
+            .results()
+            .map(|t| default_val(&t))
+            .collect();
+        let result = func.call(&mut *store, inputs.as_slice(), &mut outputs);
+        store.data_mut().current_call = None;
+        if let Some(id) = call_id {
+            LIVE_EXECUTIONS
+                .write()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&id);
+        }
+        result?;
+        Ok(outputs.into_iter().map(WasmVal::from_val).collect())
     }
 
     pub fn call_function_handle_parallel(
@@ -1081,6 +1456,105 @@ impl GrainWasmModuleId {
         function_id: u32,
         results: &mut [Val],
     ) -> Result<()> {
+        // Async transport (v1 stage 1.4b): when the enclosing guest call runs
+        // on a worker thread with a Dart sink installed, forward the host call
+        // and block only this worker thread on the reply. The Dart main isolate
+        // answers it without ever touching the instance lock.
+        let async_call = caller.data().current_call.clone();
+        if let Some(active) = async_call {
+            // `grain_event_wait` is answered entirely in Rust on the worker:
+            // its job is to copy a completed capability response into guest
+            // memory, and doing that from the Dart isolate would take the
+            // store lock that this worker holds (deadlock).
+            if is_event_wait_fn(active.module_id, function_id) {
+                let handle = mapped.first().and_then(|v| v.as_i32()).unwrap_or(0);
+                let buf_ptr = mapped.get(1).and_then(|v| v.as_i32()).unwrap_or(0);
+                let buf_cap = mapped.get(2).and_then(|v| v.as_i32()).unwrap_or(0);
+                let response = EVENT_RESPONSES
+                    .read()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .get(&active.module_id)
+                    .and_then(|m| m.lock().unwrap_or_else(|e| e.into_inner()).remove(&handle));
+                let written = match response {
+                    None => 0,
+                    Some(text) => {
+                        let bytes = text.as_bytes();
+                        if bytes.len() > buf_cap.max(0) as usize {
+                            -1
+                        } else {
+                            if let Some(memory) = caller.get_export("memory") {
+                                if let Some(memory) = memory.into_memory() {
+                                    let _ =
+                                        memory.write(&mut caller, buf_ptr.max(0) as usize, bytes);
+                                }
+                            }
+                            bytes.len() as i32
+                        }
+                    }
+                };
+                if let Some(out) = results.first_mut() {
+                    *out = Val::I32(written);
+                }
+                return Ok(());
+            }
+            // Async transport (v1 stage 1.4b): on a frb pool thread a Dart
+            // native callback is illegal, so ALWAYS forward and block only
+            // this worker thread on the reply.
+            if let Some(sink) = host_call_sink(active.module_id) {
+                let call_id = active.call_id;
+                let (tx, rx) = mpsc::channel::<Vec<WasmVal>>();
+                CALL_REPLIES
+                    .write()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .insert(call_id, tx);
+                let (mem_ptr, mem_size) = live_memory(call_id).unwrap_or((0, 0));
+                let event = HostCallEvent {
+                    call_id: call_id.try_into().unwrap_or(0),
+                    function_id,
+                    args: mapped.clone(),
+                    num_results: results.len() as u32,
+                    module_id: active.module_id,
+                    memory_ptr: mem_ptr,
+                    memory_size: mem_size as i64,
+                };
+                {
+                    let guard = sink.lock().unwrap_or_else(|e| e.into_inner());
+                    guard.add(event).map_err(|e| anyhow::anyhow!("{e}"))?;
+                }
+                let output = rx.recv().map_err(|_| {
+                    anyhow::anyhow!("host callback reply channel closed (call {call_id})")
+                })?;
+                CALL_REPLIES
+                    .write()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .remove(&call_id);
+                if output.len() != results.len() {
+                    return Err(anyhow::anyhow!("Invalid output length"));
+                }
+                let mut outputs = output.into_iter();
+                for value in results {
+                    *value = outputs.next().unwrap().to_val();
+                }
+                return Ok(());
+            }
+        }
+
+        // Hard guard: a Dart native callback on a frb pool thread is
+        // undefined behaviour (`Cannot invoke native callback outside an
+        // isolate`). This path must only ever run on the isolate's own thread.
+        if executing_async() {
+            return Err(anyhow::anyhow!(
+                "host import reached the Dart callback on a worker thread; \
+                 the async host-call sink is missing for module {}",
+                caller
+                    .data()
+                    .current_call
+                    .as_ref()
+                    .map(|c| c.module_id)
+                    .unwrap_or(0)
+            ));
+        }
+
         let inputs = vec![mapped].into_dart();
 
         // The Dart host callback may re-enter the store (it reads/writes guest
@@ -1365,6 +1839,39 @@ impl From<Module> for CompiledModule {
     fn from(module: Module) -> Self {
         CompiledModule(RustOpaque::new(Arc::new(std::sync::Mutex::new(module))))
     }
+}
+
+/// Delivers the Dart side's reply for one async host call (v1 stage 1.4b).
+///
+/// Touches only `CALL_REPLIES`, never REGISTRY or any instance lock, so it can
+/// be called from the frb thread pool while a guest holds the instance lock.
+#[frb(sync)]
+pub fn submit_host_result(call_id: i64, results: Vec<WasmVal>) -> Result<()> {
+    let id: u64 = call_id.try_into().unwrap_or(0);
+    let tx = CALL_REPLIES
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&id)
+        .cloned();
+    match tx {
+        Some(tx) => {
+            // The waiting worker may have been torn down (dispose) — a send
+            // error is not fatal to the host.
+            let _ = tx.send(results);
+        }
+        None => {
+            // Stale reply for a call that already finished/timed out: drop it.
+        }
+    }
+    Ok(())
+}
+
+/// Guest linear-memory length published for an in-flight async call.
+#[frb(sync)]
+pub fn host_memory_size(call_id: i64) -> i64 {
+    live_memory(call_id.try_into().unwrap_or(0))
+        .map(|(_, s)| s as i64)
+        .unwrap_or(-1)
 }
 
 pub fn compile_wasm(module_wasm: Vec<u8>, config: ModuleConfig) -> Result<CompiledModule> {

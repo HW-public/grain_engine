@@ -94,6 +94,11 @@ typedef struct wire_cst_grain_wasm_module_id {
   uintptr_t field1;
 } wire_cst_grain_wasm_module_id;
 
+typedef struct wire_cst_list_prim_u_8_strict {
+  uint8_t *ptr;
+  int32_t len;
+} wire_cst_list_prim_u_8_strict;
+
 typedef struct wire_cst_WasmVal_i32 {
   int32_t field0;
 } wire_cst_WasmVal_i32;
@@ -109,11 +114,6 @@ typedef struct wire_cst_WasmVal_f32 {
 typedef struct wire_cst_WasmVal_f64 {
   double field0;
 } wire_cst_WasmVal_f64;
-
-typedef struct wire_cst_list_prim_u_8_strict {
-  uint8_t *ptr;
-  int32_t len;
-} wire_cst_list_prim_u_8_strict;
 
 typedef struct wire_cst_WasmVal_v128 {
   struct wire_cst_list_prim_u_8_strict *field0;
@@ -372,6 +372,16 @@ typedef struct wire_cst_grain_wasmtime_features {
   struct wire_cst_wasm_features default_features;
 } wire_cst_grain_wasmtime_features;
 
+typedef struct wire_cst_host_call_event {
+  int64_t call_id;
+  uint32_t function_id;
+  struct wire_cst_list_wasm_val *args;
+  uint32_t num_results;
+  uint32_t module_id;
+  int64_t memory_ptr;
+  int64_t memory_size;
+} wire_cst_host_call_event;
+
 typedef struct wire_cst_ParallelExec_Ok {
   struct wire_cst_list_wasm_val *field0;
 } wire_cst_ParallelExec_Ok;
@@ -480,11 +490,34 @@ WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__compiled_module_get_m
 
 WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__grain_wasm_instance_id_exports(struct wire_cst_grain_wasm_instance_id *that);
 
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__grain_wasm_instance_id_refresh_memory_view(struct wire_cst_grain_wasm_instance_id *that);
+
 WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__grain_wasm_instance_id_set_epoch_deadline_ticks(struct wire_cst_grain_wasm_instance_id *that,
                                                                                                            int64_t ticks);
 
 WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_add_fuel(struct wire_cst_grain_wasm_module_id *that,
                                                                                          int64_t delta);
+
+void frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_async_alloc_and_write(int64_t port_,
+                                                                                      struct wire_cst_grain_wasm_module_id *that,
+                                                                                      struct wire_cst_list_prim_u_8_loose *data);
+
+void frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_async_dealloc(int64_t port_,
+                                                                              struct wire_cst_grain_wasm_module_id *that,
+                                                                              int32_t ptr,
+                                                                              int32_t len);
+
+void frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_async_last_error(int64_t port_,
+                                                                                 struct wire_cst_grain_wasm_module_id *that);
+
+void frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_async_take_result(int64_t port_,
+                                                                                  struct wire_cst_grain_wasm_module_id *that,
+                                                                                  int32_t handle);
+
+void frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_call_function_by_name(int64_t port_,
+                                                                                      struct wire_cst_grain_wasm_module_id *that,
+                                                                                      struct wire_cst_list_prim_u_8_strict *name,
+                                                                                      struct wire_cst_list_wasm_val *args);
 
 void frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_call_function_handle(int64_t port_,
                                                                                      struct wire_cst_grain_wasm_module_id *that,
@@ -524,6 +557,10 @@ WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_
 
 void frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_dispose(int64_t port_,
                                                                         struct wire_cst_grain_wasm_module_id *that);
+
+void frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_enable_host_calls(int64_t port_,
+                                                                                  struct wire_cst_grain_wasm_module_id *that,
+                                                                                  struct wire_cst_list_prim_u_8_strict *sink);
 
 WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_fill_table(struct wire_cst_grain_wasm_module_id *that,
                                                                                            uintptr_t table,
@@ -643,6 +680,10 @@ WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__grain_wasm_shared_mem
 
 WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__grain_wasmtime_features(void);
 
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__host_memory_pointer(int64_t call_id);
+
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__host_memory_size(int64_t call_id);
+
 WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__module_builder(struct wire_cst_compiled_module *module,
                                                                           uint32_t *num_threads,
                                                                           struct wire_cst_wasi_config_native *wasi_config,
@@ -651,6 +692,16 @@ WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__module_builder(struct
 
 void frbgen_grain_engine_wire__crate__api__parse_wat_format(int64_t port_,
                                                             struct wire_cst_list_prim_u_8_strict *wat);
+
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__post_event_response(uint32_t module_id,
+                                                                               int32_t handle,
+                                                                               struct wire_cst_list_prim_u_8_strict *response);
+
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__set_event_wait_function_id(uint32_t module_id,
+                                                                                      uint32_t function_id);
+
+WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__submit_host_result(int64_t call_id,
+                                                                              struct wire_cst_list_wasm_val *results);
 
 WireSyncRust2DartDco frbgen_grain_engine_wire__crate__api__wasm_features_for_config(struct wire_cst_module_config *config);
 
@@ -805,8 +856,14 @@ static int64_t dummy_method_to_enforce_bundling(void) {
     dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__compiled_module_get_module_exports);
     dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__compiled_module_get_module_imports);
     dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_instance_id_exports);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_instance_id_refresh_memory_view);
     dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_instance_id_set_epoch_deadline_ticks);
     dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_add_fuel);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_async_alloc_and_write);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_async_dealloc);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_async_last_error);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_async_take_result);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_call_function_by_name);
     dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_call_function_handle);
     dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_call_function_handle_parallel);
     dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_call_function_handle_sync);
@@ -816,6 +873,7 @@ static int64_t dummy_method_to_enforce_bundling(void) {
     dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_create_memory);
     dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_create_table);
     dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_dispose);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_enable_host_calls);
     dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_fill_table);
     dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_fuel_consumed);
     dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_get_function_type);
@@ -851,8 +909,13 @@ static int64_t dummy_method_to_enforce_bundling(void) {
     dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_shared_memory_size);
     dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasm_shared_memory_ty);
     dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__grain_wasmtime_features);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__host_memory_pointer);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__host_memory_size);
     dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__module_builder);
     dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__parse_wat_format);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__post_event_response);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__set_event_wait_function_id);
+    dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__submit_host_result);
     dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__api__wasm_features_for_config);
     dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__atomics__atomics_add);
     dummy_var ^= ((int64_t) (void*) frbgen_grain_engine_wire__crate__atomics__atomics_and);

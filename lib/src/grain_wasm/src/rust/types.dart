@@ -116,6 +116,66 @@ class GlobalTy {
           mutable == other.mutable;
 }
 
+/// A host import the guest needs answered while running on a frb worker
+/// thread (v1 stage 1.4b). The Dart main isolate resolves it via the host
+/// capability table and calls `submit_host_result(call_id, results)`.
+class HostCallEvent {
+  /// Correlates the reply; unique per host callback.
+  final PlatformInt64 callId;
+
+  /// Index into the Dart-side host-function reference table.
+  final int functionId;
+
+  /// Raw guest arguments (i32 etc.).
+  final List<WasmVal> args;
+
+  /// Number of results the guest expects back.
+  final int numResults;
+
+  /// The guest instance the callback belongs to.
+  final int moduleId;
+
+  /// Guest linear-memory base pointer at dispatch time (0 = unknown). Lets
+  /// the host callback read guest memory without the store lock.
+  final PlatformInt64 memoryPtr;
+
+  /// Guest linear-memory size in bytes at dispatch time.
+  final PlatformInt64 memorySize;
+
+  const HostCallEvent({
+    required this.callId,
+    required this.functionId,
+    required this.args,
+    required this.numResults,
+    required this.moduleId,
+    required this.memoryPtr,
+    required this.memorySize,
+  });
+
+  @override
+  int get hashCode =>
+      callId.hashCode ^
+      functionId.hashCode ^
+      args.hashCode ^
+      numResults.hashCode ^
+      moduleId.hashCode ^
+      memoryPtr.hashCode ^
+      memorySize.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is HostCallEvent &&
+          runtimeType == other.runtimeType &&
+          callId == other.callId &&
+          functionId == other.functionId &&
+          args == other.args &&
+          numResults == other.numResults &&
+          moduleId == other.moduleId &&
+          memoryPtr == other.memoryPtr &&
+          memorySize == other.memorySize;
+}
+
 class MemoryTy {
   /// Whether or not this memory could be shared between multiple processes.
   final bool shared;
