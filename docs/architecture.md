@@ -252,9 +252,12 @@ Worker 内跑 len=60（正常会跑不可估量时间），200 ms 定时器后 `
 真实站点上 `li` 命中 168 个、`a.tcl-img` 命中 18 个，属性全部取到。
 
 **结论 / 对规则 DSL 的约束**：
-1. 规则 DSL **禁用 `:has` / `:nth-of-type`**，装载时静态拒绝并给明确错误。
-2. **`:nth-child` 不可信，DSL 不暴露序号语义**；需要「第 N 项」用 `fields` 的
-   数组索引或 `limit/skip`，不依赖 CSS 序号。
+1. 规则 DSL **禁用库未实现的伪类**（`:has` / `:nth-of-type` / `:first-of-type` /
+   `:hover` / `::selection`……）。校验**不是黑名单**，是装载期拿探针文档试跑，
+   库抛错即拒——黑名单会随库版本漂移漏项，试跑永远与库行为一致。
+2. **`:nth-child` 不可信，DSL 不暴露序号语义**（不抛异常但 `(1)` 命中第 2 个、
+   `(2n)` 抛错、`(even)` 恒空，试跑发现不了，只能按语法静态拦）；需要「第 N 项」
+   用 `fields` 的数组索引或 `limit/skip`，不依赖 CSS 序号。
 3. `:first-child` 可用，但语义脆弱；推荐用「取第一个」的显式字段选项。
 4. GBK 探测链路在 spike 里已实现（`common.dart: decodeHtml`）；M1 Step 2 已引入
    `enough_convert ^1.7.1`，并由响应解码与 HTTP session 测试验证 GBK 解码。

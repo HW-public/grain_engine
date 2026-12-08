@@ -977,8 +977,63 @@ class RuleSource implements SourceProvider {
     if (spec['url'] is! String || (spec['url'] as String).isEmpty) {
       throw AbiError(id, '$op rule is missing url');
     }
+    // 选择器装载期静态校验：库不支持的伪类/语法在此报错，而不是等请求期才炸。
+    _validateSpecSelectors(id, op, spec);
     if (op == 'detail' && spec['episodes'] is Map) {
       _validateEpisodes(id, spec['episodes'] as Map);
+    }
+  }
+
+  /// 校验一个 op 内所有 CSS 选择器（`items` / 字段 `sel` / episodes）。
+  static void _validateSpecSelectors(String id, String op, Map spec) {
+    void check(Object? sel, String where) {
+      if (sel is! String || sel.isEmpty) return;
+      try {
+        validateSelector(sel, '$op.$where');
+      } on DocWorkerException catch (e) {
+        throw AbiError(id, e.message);
+      }
+    }
+
+    check(spec['items'], 'items');
+    final fields = spec['fields'];
+    if (fields is Map) {
+      fields.forEach(
+        (name, rule) => _checkFieldSelectors(id, op, '$name', rule, check),
+      );
+    }
+    final episodes = spec['episodes'];
+    if (episodes is Map) {
+      check(episodes['items'], 'episodes.items');
+      final epFields = episodes['fields'];
+      if (epFields is Map) {
+        epFields.forEach(
+          (name, rule) =>
+              _checkFieldSelectors(id, op, 'episodes.$name', rule, check),
+        );
+      }
+    }
+    // detail 的单字段（title/cover/description）也可能带 sel。
+    if (op == 'detail') {
+      for (final key in const ['title', 'cover', 'description']) {
+        if (spec[key] != null) {
+          _checkFieldSelectors(id, op, key, spec[key], check);
+        }
+      }
+    }
+  }
+
+  /// 字段规则可能是单个对象或对象数组（`||` 回退），逐个取 `sel` 校验。
+  static void _checkFieldSelectors(
+    String id,
+    String op,
+    String name,
+    Object? rule,
+    void Function(Object? sel, String where) check,
+  ) {
+    final entries = rule is List ? rule : [rule];
+    for (final entry in entries) {
+      if (entry is Map) check(entry['sel'], '$name.sel');
     }
   }
 

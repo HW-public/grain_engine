@@ -106,11 +106,15 @@ cookie jar（M1-Step2）、`maccms.*` 标准库（M1-Step3）、规则引擎（M
 
 **拒绝**（返回 `code:"abi"`，message 指明原因）：
 
+选择器校验**不是黑名单**，是让 `package:html` 自己回答：在探针文档上试跑，
+库抛 `UnimplementedError`/`FormatException` 就说明不支持。因此**任何**库不
+实现的伪类/伪元素都会被拒（如 `:has()`、`:nth-of-type()`、`:first-of-type`、
+`:hover`、`::selection`……不止下面列的几个），且随库版本自动一致。
+唯一的静态特例：
+
 | 语法 | 原因 |
 |---|---|
-| `:has(...)` | `package:html` 抛 `UnimplementedError` |
-| `:nth-of-type(...)` | 同上 |
-| `:nth-child(...)` | 实测有 bug（`(1)` 返回 2 个、`(odd)` 返回 0） |
+| `:nth-child(...)` | 不抛异常但**算错**（`(1)` 命中第 2 个元素、`(2n)` 抛错、`(even)` 恒空），试跑发现不了，只能按语法拦 |
 
 「取第 N 项」用 `skip`/`limit` 或结果数组下标，**不用 CSS 序号**。
 依据：`docs/architecture.md` §7 S3。
@@ -178,7 +182,7 @@ pub fn extract_rows(resp: &serde_json::Value) -> Vec<&serde_json::Value>; // 取
 |---|---|---|
 | A1 | dushe3 列表页 20 行 × 4 字段，与现有 Rust 插件 `parse_items` 输出逐字段一致 | harness test + fixtures |
 | A2 | 2000 行合成页 extract < 300 ms | 单测基准 |
-| A3 | `:has` / `:nth-of-type` / `:nth-child` 在请求期被拒，code=`abi` | 单测 |
+| A3 | 库未实现的伪类在请求期被拒，code=`abi`（试跑探测，非黑名单） | 单测 |
 | A4 | 超过 2 MB → code=`fuel`；第 9 个 doc → code=`fuel` | 单测 |
 | A5 | 主 isolate 在 1 MB 解析期间仍响应（周期 Timer 计数 > 50） | 单测 |
 | A6 | `doc.close` 后 extract 同 id → code=`abi` | 单测 |

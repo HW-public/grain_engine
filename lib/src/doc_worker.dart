@@ -208,23 +208,56 @@ Map<String, dynamic> extractFromDocument(
   return <String, dynamic>{'rows': matched};
 }
 
-/// 契约 §4：装载期/调用期中央静态校验，拒绝 package:html 不支持/有 bug 的伪类。
+/// 校验一条 CSS 选择器；不支持/语法错时抛 [DocWorkerException]（`abi`）。
+///
+/// 规则源装载期用它做静态校验，让「选择器用错」在装载时报错，而不是等第一次
+/// 请求才暴露。[context] 用于错误消息定位（如 `list.fields.title.sel`）。
+void validateSelector(String selector, String context) =>
+    _validateSelector(selector, context);
+
+/// 契约 §4：装载期/调用期中央静态校验。
+///
+/// 不维护「不支持伪类」黑名单——那会随 `package:html` 升级漂移，漏一个就
+/// 变成裸 `UnimplementedError` 穿透。改为让库自己回答：在探针文档上试跑
+/// 一次，库抛 `UnimplementedError`/`FormatException` 就说明它不支持这个
+/// 选择器，转成 `abi` 信封。库支持哪些伪类由库版本决定，探测永远与之一致。
+///
+/// 探针文档必须**含元素**：`querySelectorAll` 只在匹配到元素时才 visit
+/// 伪类（空 `Document()` 直接返回空集，什么都不会触发）。
+///
+/// 唯一的静态特例是 `:nth-child()`：它**不抛异常但算错**（用 `parent.nodes`
+/// 含文本节点计数，`(1)` 命中第 2 个元素、`(2n)` 抛错、`(even)` 恒空），试跑
+/// 探测发现不了，只能按语法拦。
 void _validateSelector(String selector, String context) {
   final lower = selector.toLowerCase();
-  for (final blocked in _blockedPseudoClasses.entries) {
-    if (lower.contains(blocked.key)) {
-      throw DocWorkerException('abi', '$context: ${blocked.value}');
-    }
+  if (lower.contains(':nth-child(')) {
+    throw DocWorkerException(
+      'abi',
+      '$context: :nth-child() is unreliable in package:html; '
+          'use skip/limit or the field array index instead',
+    );
+  }
+  try {
+    _selectorProbeRoot.querySelectorAll(selector);
+  } on UnimplementedError catch (e) {
+    throw DocWorkerException('abi', '$context: $e');
+  } on FormatException catch (e) {
+    throw DocWorkerException('abi', '$context: invalid selector: $e');
   }
 }
 
-/// 选择器语法 → 拒绝原因（message 必须点名伪类，契约 §4）。
-const Map<String, String> _blockedPseudoClasses = {
-  ':has(': ':has() is not supported by package:html (UnimplementedError)',
-  ':nth-of-type(':
-      ':nth-of-type() is not supported by package:html (UnimplementedError)',
-  ':nth-child(': ':nth-child() is unreliable in package:html',
-};
+/// 试跑用探针文档（只构造一次；`querySelectorAll` 不修改它）。
+///
+/// 常见标签各有一个实例，保证类型/后代选择器能命中元素、走到伪类 visit。
+final Document _selectorProbeRoot = () {
+  final doc = Document();
+  final body = Element.tag('body');
+  doc.append(body);
+  for (final tag in const ['div', 'span', 'a', 'li', 'p', 'td', 'img']) {
+    body.append(Element.tag(tag));
+  }
+  return doc;
+}();
 
 int _intOption(Map<String, dynamic> request, String key, int fallback) {
   final value = request[key];

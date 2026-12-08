@@ -212,23 +212,65 @@ void main() {
       );
     });
 
-    for (final sel in [':has(', ':nth-of-type(', ':nth-child(']) {
-      test('rejects blocked pseudo-class $sel in field sel', () {
+    // 库不支持的伪类：由「空文档试跑」探测出来，统一转 abi 信封；
+    // 不是靠静态黑名单，所以库支持哪些伪类跟着库版本走。
+    const unsupported = <String, String>{
+      'div:has(a)': ':has',
+      'div:nth-of-type(1)': ':nth-of-type',
+      'div:first-of-type': ':first-of-type',
+      'div:last-of-type': ':last-of-type',
+      'div:only-of-type': ':only-of-type',
+      'div:nth-last-of-type(1)': ':nth-last-of-type',
+      'div:nth-last-child(1)': ':nth-last-child',
+      'a:not(:first-of-type)': ':first-of-type',
+    };
+    for (final entry in unsupported.entries) {
+      test('rejects unsupported pseudo-class ${entry.value} in field sel', () {
         expect(
           () => extractFromDocument(html_parser.parse(inline), {
             'items': 'div.item',
             'fields': {
-              'title': {'sel': 'div$sel*])', 'text': true},
+              'title': {'sel': entry.key, 'text': true},
             },
           }),
           throwsA(
             isA<DocWorkerException>()
                 .having((e) => e.code, 'code', 'abi')
-                .having((e) => e.message, 'message', contains(sel)),
+                .having((e) => e.message, 'message', contains(entry.value)),
           ),
+          reason: entry.key,
         );
       });
     }
+
+    // :nth-child 不抛异常但算错（含文本节点计数），试跑探测发现不了，
+    // 只能按语法静态拦。
+    test('rejects :nth-child even though the library does not throw', () {
+      expect(
+        () => extractFromDocument(html_parser.parse(inline), {
+          'items': 'div.item',
+          'fields': {
+            'title': {'sel': 'div:nth-child(1)', 'text': true},
+          },
+        }),
+        throwsA(
+          isA<DocWorkerException>()
+              .having((e) => e.code, 'code', 'abi')
+              .having((e) => e.message, 'message', contains(':nth-child')),
+        ),
+      );
+    });
+
+    // 探测只针对不支持语法；正常选择器（含 :not 排除广告）照常放行。
+    test('accepts supported selectors including :not()', () {
+      final doc = extractFromDocument(html_parser.parse(inline), {
+        'items': 'div.item',
+        'fields': {
+          'title': {'sel': '.t:not([style])', 'text': true},
+        },
+      });
+      expect((doc['rows'] as List), isNotEmpty);
+    });
   });
 
   // -------------------------------------------------------------------------
@@ -282,35 +324,36 @@ void main() {
   // -------------------------------------------------------------------------
   // A3：禁用伪类在请求期被拒，code = abi 且 message 点名伪类
   // -------------------------------------------------------------------------
-  test(
-    'A3: :has / :nth-of-type / :nth-child are rejected at call time',
-    () async {
-      final docId = await DocWorker.instance.open(synthListPage(3));
-      addTearDown(() => DocWorker.instance.close(docId));
+  test('A3: unsupported pseudo-classes are rejected at call time', () async {
+    final docId = await DocWorker.instance.open(synthListPage(3));
+    addTearDown(() => DocWorker.instance.close(docId));
 
-      const blocked = {
-        'li:has(a)': ':has',
-        'li:nth-of-type(1)': ':nth-of-type',
-        'li:nth-child(1)': ':nth-child',
-      };
-      for (final entry in blocked.entries) {
-        await expectLater(
-          DocWorker.instance.extract(docId, {
-            'items': entry.key,
-            'fields': {
-              'title': {'sel': '.v-item-title', 'text': true},
-            },
-          }),
-          throwsA(
-            isA<DocWorkerException>()
-                .having((e) => e.code, 'code', 'abi')
-                .having((e) => e.message, 'message', contains(entry.value)),
-          ),
-          reason: entry.key,
-        );
-      }
-    },
-  );
+    const blocked = {
+      'li:has(a)': ':has',
+      'li:nth-of-type(1)': ':nth-of-type',
+      'li:first-of-type': ':first-of-type',
+      'li:last-of-type': ':last-of-type',
+      'li:nth-last-child(1)': ':nth-last-child',
+      // :nth-child 不抛异常但算错，静态拦。
+      'li:nth-child(1)': ':nth-child',
+    };
+    for (final entry in blocked.entries) {
+      await expectLater(
+        DocWorker.instance.extract(docId, {
+          'items': entry.key,
+          'fields': {
+            'title': {'sel': '.v-item-title', 'text': true},
+          },
+        }),
+        throwsA(
+          isA<DocWorkerException>()
+              .having((e) => e.code, 'code', 'abi')
+              .having((e) => e.message, 'message', contains(entry.value)),
+        ),
+        reason: entry.key,
+      );
+    }
+  });
 
   // -------------------------------------------------------------------------
   // A4：>2 MB → fuel；第 9 个 doc → fuel
