@@ -220,7 +220,8 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
   /// 沙箱选项（默认全部关闭，由宿主显式开启）：
   /// - [consumeFuel]：启用燃料计量；[fuelAmount] 为实例初始预算（累计制，
   ///   烧完后续调用全部 trap）；[perCallFuel] 为每次 latest/search 调用
-  ///   前自动充值，实现「单次调用燃料上限」语义。
+  ///   前自动充值，实现「单次调用燃料上限」语义。插件也可以在 metadata 里
+  ///   用 `perCallFuel` 自报需求，此时取**两者较小值**（宿主保留封顶权）。
   /// - [permission]：v1 权限声明（metadata.permissions）；非 null 时按三元组
   ///   放行 HTTP，未声明的模型走 [allowedHosts] 兼容路径。
   /// - [enforceMetadata]：强制把 metadata.permissions 编译成 [GrainHostPolicy]
@@ -268,8 +269,15 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
         .last
         .replaceAll('.wasm', '');
     final metadataSection = WasmBinary.customSection(bytes, 'grain.metadata');
-    // metadata 里的 maxMemoryBytes 在没有显式参数时下发给后端配额（AC9）。
+    // metadata 里的 maxMemoryBytes / perCallFuel 在 builder 构造前就要生效
+    // （内存配额 AC9；燃料预算必须在 build 前注入）。
     final declaredMaxMemory = _declaredMaxMemoryBytes(metadataSection);
+    final declaredPerCallFuel = _declaredPerCallFuel(metadataSection);
+    // 插件声明是「申请」不是「决定」：宿主给了上限就取较小者。
+    final effectivePerCallFuel = _effectivePerCallFuel(
+      hostCap: perCallFuel,
+      declared: declaredPerCallFuel,
+    );
 
     final module = await compileWasmModule(
       bytes,
@@ -327,9 +335,9 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
 
     // 燃料计量下，实例化（start 函数）与随后的 metadata_json 调用都会烧
     // 燃料：初始预算必须在 build 之前注入。fuelAmount 是累计预算，
-    // perCallFuel 作为首调预算；二者皆空则直接报错。
+    // perCallFuel（宿主上限与插件声明取较小者）作为首调预算；三者皆空则报错。
     if (consumeFuel) {
-      final initial = fuelAmount ?? perCallFuel;
+      final initial = fuelAmount ?? effectivePerCallFuel;
       if (initial == null) {
         throw ArgumentError('consumeFuel requires fuelAmount or perCallFuel');
       }
@@ -495,7 +503,7 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
       parsedMetadata: parsedMetadata,
       functions: functions,
       initialFuel: fuelAmount,
-      perCallFuel: perCallFuel,
+      perCallFuel: effectivePerCallFuel,
       allowedHosts: allowedHosts,
       policy: policy,
       logger: logger ?? DefaultGrainLogger(),
@@ -551,6 +559,31 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
       // 非法 JSON 交给后续 metadata 解析统一报错。
     }
     return null;
+  }
+
+  /// 从 custom section 里取 metadata 声明的 perCallFuel（缺失/非法返回 null）。
+  ///
+  /// 与 [GrainPluginMetadata.parse] 同一份字段语义；这里提前取值是因为燃料
+  /// 预算必须在 `builder.build()` 之前注入。
+  static int? _declaredPerCallFuel(String? section) {
+    if (section == null || section.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(section);
+      if (decoded is Map<String, dynamic>) {
+        final value = decoded['perCallFuel'];
+        if (value is int && value > 0) return value;
+      }
+    } on FormatException {
+      // 非法 JSON 交给后续 metadata 解析统一报错。
+    }
+    return null;
+  }
+
+  /// 宿主上限与插件申请的较小者：插件可以要更多，但越不过宿主封顶。
+  static int? _effectivePerCallFuel({int? hostCap, int? declared}) {
+    if (hostCap == null) return declared;
+    if (declared == null) return hostCap;
+    return declared < hostCap ? declared : hostCap;
   }
 
   /// 每插件日志环上限：满了丢最旧。

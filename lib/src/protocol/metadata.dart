@@ -20,6 +20,7 @@ class GrainPluginMetadata {
     required this.capabilities,
     required this.permissions,
     required this.maxMemoryBytes,
+    required this.perCallFuel,
   });
 
   /// 原始 JSON 对象（未知字段保留，不做丢弃）。
@@ -43,6 +44,12 @@ class GrainPluginMetadata {
   /// 内存配额上限（字节）；缺省 16 MiB。
   final int maxMemoryBytes;
 
+  /// 插件自己声明的**单次调用**燃料预算；未声明时为 null。
+  ///
+  /// 这只是申请值：宿主把它与自己配置的上限取较小者（见
+  /// `instantiate(perCallFuel: ...)`），插件无法越过宿主的封顶。
+  final int? perCallFuel;
+
   /// v1 默认内存配额：16 MiB。
   static const int defaultMaxMemoryBytes = 16 * 1024 * 1024;
 
@@ -52,6 +59,7 @@ class GrainPluginMetadata {
   /// - `abiVersion` 类型非 int → [MetadataFormatException]；
   /// - `capabilities` 非字符串数组 / `permissions` 非对象 /
   ///   `maxMemoryBytes` 非正整数 → [MetadataFormatException]；
+  /// - `perCallFuel` 非正整数（缺省合法）→ [MetadataFormatException]；
   /// - 缺失 `abiVersion` → 按 0 处理并经 [onWarning] 告警；
   /// - 插件 abiVersion 高于宿主 → [AbiVersionException]。
   static GrainPluginMetadata parse(
@@ -84,6 +92,10 @@ class GrainPluginMetadata {
       'maxMemoryBytes',
       fallback: defaultMaxMemoryBytes,
     );
+    final perCallFuel = _optionalPositiveInt(
+      decoded['perCallFuel'],
+      'perCallFuel',
+    );
 
     return GrainPluginMetadata._(
       raw: decoded,
@@ -93,6 +105,7 @@ class GrainPluginMetadata {
       capabilities: capabilities,
       permissions: permissions,
       maxMemoryBytes: maxMemoryBytes,
+      perCallFuel: perCallFuel,
     );
   }
 
@@ -150,6 +163,14 @@ class GrainPluginMetadata {
     required int fallback,
   }) {
     if (value == null) return fallback;
+    if (value is! int || value <= 0) {
+      throw MetadataFormatException('metadata "$field" must be a positive int');
+    }
+    return value;
+  }
+
+  static int? _optionalPositiveInt(Object? value, String field) {
+    if (value == null) return null;
     if (value is! int || value <= 0) {
       throw MetadataFormatException('metadata "$field" must be a positive int');
     }
