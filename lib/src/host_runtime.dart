@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ffi' as ffi;
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -255,7 +256,7 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
     GrainLogger? logger,
     Duration? httpConnectTimeout,
     Duration? httpReceiveTimeout,
-    bool offMainIsolate = false,
+    bool offMainIsolate = true,
   }) async {
     if (perCallFuel != null && !consumeFuel) {
       throw ArgumentError('perCallFuel requires consumeFuel: true');
@@ -781,6 +782,9 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
   /// [timeout] 为总预算（默认 30s）：每次 await 宿主 Future 只等到剩余
   /// 预算，烧完抛 [TimeoutError]。错误信封（ABI v0.2）解析为类型化异常。
   Future<String> pump(int guestHandle, {Duration? timeout}) async {
+    if (_offMainIsolate) {
+      return _pumpAsync(guestHandle, timeout: timeout);
+    }
     final budget = timeout ?? const Duration(seconds: 30);
     final sw = Stopwatch()..start();
     while (true) {
@@ -837,6 +841,56 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
     }
   }
 
+  /// Async-path pump: `take_result` / `last_error` run on a frb worker and
+  /// their guest-memory reads plus `free_result` happen in Rust under the
+  /// instance lock. The Dart isolate never touches guest memory here.
+  Future<String> _pumpAsync(int guestHandle, {Duration? timeout}) async {
+    final budget = timeout ?? const Duration(seconds: 30);
+    final sw = Stopwatch()..start();
+    while (true) {
+      final result = await _guardAsync(
+        'take_result',
+        () => instance.asyncTakeResult(handle: guestHandle),
+      );
+      if (result != null) return result;
+      final errJson = await _guardAsync(
+        'last_error',
+        () => instance.asyncLastError(),
+      );
+      if (errJson != null) {
+        throw grainExceptionFromEnvelope(name, errJson);
+      }
+      final pending = _hostResults.values
+          .where((r) => !r.isCompleted)
+          .map((r) => r.done.future)
+          .toList(growable: false);
+      if (pending.isEmpty) {
+        throw PluginException(
+          this,
+          'guest handle ${guestHandle.toRadixString(16)} pending '
+          'but no host work registered',
+        );
+      }
+      final remaining = budget - sw.elapsed;
+      if (remaining <= Duration.zero) {
+        throw TimeoutError(
+          name,
+          'pump timed out after ${budget.inSeconds}s',
+          detail: 'guest handle ${guestHandle.toRadixString(16)} still pending',
+        );
+      }
+      try {
+        await Future.any(pending).timeout(remaining);
+      } on TimeoutException {
+        throw TimeoutError(
+          name,
+          'pump timed out after ${budget.inSeconds}s',
+          detail: 'guest handle ${guestHandle.toRadixString(16)} still pending',
+        );
+      }
+    }
+  }
+
   /// 从「NUL 结尾」ABI 缓冲区解码 UTF-8 字符串。
   static String _decodeCstr(Uint8List view, int ptr) {
     var len = 0;
@@ -846,9 +900,18 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
     return utf8.decode(view.sublist(ptr, ptr + len));
   }
 
+  /// Guest memory window used while a host callback runs off the main
+  /// isolate: the worker holds the instance lock, so [WasmMemory.view] (a
+  /// sync frb call) would deadlock. The event carries the raw base pointer
+  /// and size, which are stable for the duration of the guest call.
+  Uint8List? _directView;
+
   @override
-  Uint8List readBytes(int ptr, int len) =>
-      Uint8List.sublistView(memory.view, ptr, ptr + len);
+  Uint8List readBytes(int ptr, int len) {
+    final direct = _directView;
+    if (direct != null) return Uint8List.sublistView(direct, ptr, ptr + len);
+    return Uint8List.sublistView(memory.view, ptr, ptr + len);
+  }
 
   @override
   String readStr(int ptr, int len) => utf8.decode(readBytes(ptr, len));
@@ -1009,9 +1072,12 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
   /// 主 isolate 侧服务循环：执行一个宿主回调并把结果回填给 worker 线程。
   Future<void> _serveHostCall(HostCallEvent event) async {
     final callId = event.callId;
-    // ignore: avoid_print
-    print('memPtr=${event.memoryPtr} memSize=${event.memorySize}');
     List<WasmVal> results;
+    _directView = event.memoryPtr > 0
+        ? ffi.Pointer<ffi.Uint8>.fromAddress(
+            event.memoryPtr,
+          ).asTypedList(event.memorySize)
+        : null;
     try {
       final out = instance.runHostFunctionRef(
         event.functionId,
@@ -1023,6 +1089,8 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
       _record(3, 'host callback failed', error: e);
       // ignore: avoid_print
       results = List<WasmVal>.filled(event.numResults, const WasmVal.i32(0));
+    } finally {
+      _directView = null;
     }
     submitHostResult(callId: callId, results: results);
     // ignore: avoid_print

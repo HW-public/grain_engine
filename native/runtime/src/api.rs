@@ -93,16 +93,15 @@ fn is_event_wait_fn(module_id: u32, function_id: u32) -> bool {
 /// it up on the worker thread (called by the Dart capability layer).
 #[frb(sync)]
 pub fn post_event_response(module_id: u32, handle: i32, response: String) -> Result<()> {
-    let map = EVENT_RESPONSES
-        .read()
+    let map = {
+        let mut all = EVENT_RESPONSES.write().unwrap_or_else(|e| e.into_inner());
+        all.entry(module_id)
+            .or_insert_with(|| Arc::new(Mutex::new(HashMap::new())))
+            .clone()
+    };
+    map.lock()
         .unwrap_or_else(|e| e.into_inner())
-        .get(&module_id)
-        .cloned();
-    if let Some(map) = map {
-        map.lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(handle, response);
-    }
+        .insert(handle, response);
     Ok(())
 }
 
@@ -1049,13 +1048,15 @@ impl GrainWasmModuleId {
         let take = inst
             .get_func(&mut value.store, "take_result")
             .ok_or_else(|| anyhow::anyhow!("missing take_result export"))?;
-        let inputs = [Value::I32(handle)];
-        let mut outputs = [Value::I32(0)];
-        take.call(&mut value.store, &inputs, &mut outputs)?;
-        let ptr = match outputs[0] {
-            Value::I32(p) if p > 0 => p as usize,
-            _ => return Ok(None),
-        };
+        // Establish CallCtx + the worker-thread guard: take_result may itself
+        // invoke grain_event_wait, which must be answered natively here.
+        let outputs =
+            self.call_guest_on_store(&mut value.store, take, vec![WasmVal::i32(handle)])?;
+        let ptr = outputs.first().and_then(WasmVal::as_i32).unwrap_or(0);
+        if ptr <= 0 {
+            return Ok(None);
+        }
+        let ptr = ptr as usize;
         let memory = inst
             .get_memory(&mut value.store, "memory")
             .ok_or_else(|| anyhow::anyhow!("plugin does not export linear memory"))?;
@@ -1068,9 +1069,7 @@ impl GrainWasmModuleId {
             .unwrap_or(data.len());
         let text = String::from_utf8_lossy(&data[start..end]).into_owned();
         if let Some(free) = inst.get_func(&mut value.store, "free_result") {
-            let fin = [Value::I32(ptr as i32)];
-            let mut fout: [Value; 0] = [];
-            free.call(&mut value.store, &fin, &mut fout)?;
+            self.call_guest_on_store(&mut value.store, free, vec![WasmVal::i32(ptr as i32)])?;
         }
         Ok(Some(text))
     }
@@ -1085,13 +1084,12 @@ impl GrainWasmModuleId {
         let Some(err) = inst.get_func(&mut value.store, "last_error") else {
             return Ok(None);
         };
-        let inputs: [Value; 0] = [];
-        let mut outputs = [Value::I32(0)];
-        err.call(&mut value.store, &inputs, &mut outputs)?;
-        let ptr = match outputs[0] {
-            Value::I32(p) if p > 0 => p as usize,
-            _ => return Ok(None),
-        };
+        let outputs = self.call_guest_on_store(&mut value.store, err, vec![])?;
+        let ptr = outputs.first().and_then(WasmVal::as_i32).unwrap_or(0);
+        if ptr <= 0 {
+            return Ok(None);
+        }
+        let ptr = ptr as usize;
         let memory = inst
             .get_memory(&mut value.store, "memory")
             .ok_or_else(|| anyhow::anyhow!("plugin does not export linear memory"))?;
@@ -1103,9 +1101,7 @@ impl GrainWasmModuleId {
             .unwrap_or(data.len());
         let text = String::from_utf8_lossy(&data[ptr..end]).into_owned();
         if let Some(free) = inst.get_func(&mut value.store, "free_result") {
-            let fin = [Value::I32(ptr as i32)];
-            let mut fout: [Value; 0] = [];
-            free.call(&mut value.store, &fin, &mut fout)?;
+            self.call_guest_on_store(&mut value.store, free, vec![WasmVal::i32(ptr as i32)])?;
         }
         Ok(Some(text))
     }
@@ -1122,13 +1118,13 @@ impl GrainWasmModuleId {
             .get_func(&mut value.store, "alloc")
             .ok_or_else(|| anyhow::anyhow!("missing alloc export"))?;
         let total = data.len() + 1;
-        let inputs = [Value::I32(total as i32)];
-        let mut outputs = [Value::I32(0)];
-        alloc.call(&mut value.store, &inputs, &mut outputs)?;
-        let ptr = match outputs[0] {
-            Value::I32(p) if p > 0 => p as usize,
-            _ => return Ok(-1),
-        };
+        let outputs =
+            self.call_guest_on_store(&mut value.store, alloc, vec![WasmVal::i32(total as i32)])?;
+        let ptr = outputs.first().and_then(WasmVal::as_i32).unwrap_or(0);
+        if ptr <= 0 {
+            return Ok(-1);
+        }
+        let ptr = ptr as usize;
         let memory = inst
             .get_memory(&mut value.store, "memory")
             .ok_or_else(|| anyhow::anyhow!("plugin does not export linear memory"))?;
@@ -1145,9 +1141,11 @@ impl GrainWasmModuleId {
             .instance
             .ok_or_else(|| anyhow::anyhow!("instance not created"))?;
         if let Some(f) = inst.get_func(&mut value.store, "dealloc") {
-            let inputs = [Value::I32(ptr), Value::I32(len)];
-            let mut outputs: [Value; 0] = [];
-            f.call(&mut value.store, &inputs, &mut outputs)?;
+            self.call_guest_on_store(
+                &mut value.store,
+                f,
+                vec![WasmVal::i32(ptr), WasmVal::i32(len)],
+            )?;
         }
         Ok(())
     }
