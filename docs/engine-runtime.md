@@ -43,7 +43,7 @@ THIRD_PARTY_LICENSE.txt        # 第三方运行时许可（MIT 全文）
 | Dart SDK | `^3.10.0` | 运行时与生成代码要求 |
 | Flutter | `>=3.10.0` | Android 插件模块使用 `flutter.compileSdkVersion` |
 | NDK | r28+ | 16KB 页对齐链接 |
-| Rust target | `aarch64-linux-android` / `armv7-linux-androideabi` / `x86_64-linux-android` + `cargo-ndk` | Android 交叉编译 |
+| Rust target | `aarch64-linux-android` / `x86_64-linux-android` + `cargo-ndk` | Android 交叉编译（`armv7-linux-androideabi` 已决策不做） |
 
 升级 `flutter_rust_bridge` 时必须重新生成绑定（见第 6 节），并同步修改
 `native/runtime/Cargo.toml` 与 `pubspec.yaml`。
@@ -62,6 +62,10 @@ THIRD_PARTY_LICENSE.txt        # 第三方运行时许可（MIT 全文）
 环境变量 `GRAIN_WASM_DART_DYNAMIC_LIBRARY` 可强制指定原生库路径，
 bootstrap 检测到该变量时跳过内嵌产物的拷贝。
 
+**现状**：guest 调用默认跑在 frb 线程池（`instantiate(offMainIsolate: true)`），
+原生库本身不需要为此额外配置；`offMainIsolate: false` 退回主 isolate 同步调用。
+传输细节见 `docs/architecture.md` D2 与 `docs/abi.md`「异步桥（核心结论）」末段的实现注记。
+
 ## 4. Android 原生库构建与分发
 
 ### 构建
@@ -71,6 +75,9 @@ cd native/runtime
 ANDROID_NDK_HOME=<NDK r28+ 路径> ./build_android.sh jniLibs
 cp -r jniLibs/* ../android/src/main/jniLibs/     # 放进插件模块
 ```
+
+日常重编两端并校验产物是否落后，直接用 `tool/rebuild_native.sh`（`--check` 只校验；
+不设 `ANDROID_NDK_HOME` 时只重编 Windows dll），见第 4、5 节。
 
 脚本行为（2026-12-07 起，已移除 `cp` 覆盖源码的旧流程）：
 
@@ -114,7 +121,7 @@ grain_engine 后，Flutter 工具链自动把 `jniLibs` 合并进 APK——
 
 ```bash
 readelf -lW android/src/main/jniLibs/arm64-v8a/libgrain_wasm_dart.so | grep LOAD   # align = 0x4000
-unzip -l <app>.apk | grep libgrain_wasm_dart                                        # APK 内三 ABI 齐全
+unzip -l <app>.apk | grep libgrain_wasm_dart                                        # APK 内 arm64-v8a / x86_64 齐全
 ```
 
 ## 5. Windows DLL 构建
@@ -136,7 +143,7 @@ CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER="<rustup>/toolchains/stable-x86_64-pc
 | 改动位置 | 需要做什么 |
 |---|---|
 | `lib/**`（Dart 逻辑） | 无额外步骤，App 重新构建即生效 |
-| `native/runtime/src/**`（Rust 实现） | 重编 Android 三 ABI + Windows DLL（第 4、5 节）；清理 Gradle 原生库中间产物后重建 App |
+| `native/runtime/src/**`（Rust 实现） | 重编 Android 两个 ABI（arm64-v8a / x86_64）+ Windows DLL（第 4、5 节）；清理 Gradle 原生库中间产物后重建 App |
 | `native/runtime/src/api*.rs` / 对外接口（frb） | 先重新生成绑定：`flutter_rust_bridge_codegen generate`（配置见根目录 `flutter_rust_bridge.yaml`），再按上一条重编两端，并 `flutter clean` 全量重建 |
 
 ### 缓存坑（务必注意）
