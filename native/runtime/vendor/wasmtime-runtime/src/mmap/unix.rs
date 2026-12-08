@@ -93,7 +93,8 @@ impl Mmap {
     }
 
     pub fn len(&self) -> usize {
-        unsafe { (*self.memory.as_ptr()).len() }
+        // 读 fat pointer 元数据不形成 &[u8]（rustc 1.100 dangerous_implicit_autorefs）。
+        unsafe { self.memory.as_ptr().len() }
     }
 
     pub unsafe fn make_executable(
@@ -138,7 +139,7 @@ impl Drop for Mmap {
     fn drop(&mut self) {
         unsafe {
             let ptr = self.memory.as_ptr().cast();
-            let len = (*self.memory.as_ptr()).len();
+            let len = self.memory.as_ptr().len();
             if len == 0 {
                 return;
             }

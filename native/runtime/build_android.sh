@@ -68,6 +68,10 @@ if ! grep -q '^default = \["wasmtime"' Cargo.toml; then
 fi
 ./check_source_layout.sh
 
+# rustc 1.100 的 `dangerous_implicit_autorefs` deny-by-default lint 已在
+# vendor/wasmtime-runtime/src/mmap/unix.rs 打补丁修复（与 mmap/windows.rs
+# 同款显式 raw-pointer 读法），不再需要 RUSTFLAGS 放行。
+
 mkdir -p "$OUT"
 # 安装产物按 target 自动分目录写进各 ABI 子目录。
 TARGET_FLAGS=()
