@@ -197,8 +197,11 @@ class GrainWasmModuleId {
       .crateApiGrainWasmModuleIdAsyncDealloc(that: this, ptr: ptr, len: len);
 
   /// Reads `last_error()` inside the instance lock (async path).
-  Future<String?> asyncLastError() =>
-      RustLib.instance.api.crateApiGrainWasmModuleIdAsyncLastError(that: this);
+  /// Reads the guest's terminal error for [handle] inside the instance lock
+  /// (async path). Prefers the v1 per-task export `last_error_for(handle)`
+  /// and falls back to the global `last_error()` slot for v0.2 plugins.
+  Future<String?> asyncLastError({required int handle}) => RustLib.instance.api
+      .crateApiGrainWasmModuleIdAsyncLastError(that: this, handle: handle);
 
   /// Polls `take_result(handle)` inside the instance lock and returns the
   /// decoded result string when ready (async path, v1 stage 1.4b).

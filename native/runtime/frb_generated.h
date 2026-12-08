@@ -508,7 +508,8 @@ void frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_async_dealloc(in
                                                                               int32_t len);
 
 void frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_async_last_error(int64_t port_,
-                                                                                 struct wire_cst_grain_wasm_module_id *that);
+                                                                                 struct wire_cst_grain_wasm_module_id *that,
+                                                                                 int32_t handle);
 
 void frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_async_take_result(int64_t port_,
                                                                                   struct wire_cst_grain_wasm_module_id *that,

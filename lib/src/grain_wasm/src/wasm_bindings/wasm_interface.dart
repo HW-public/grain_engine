@@ -273,7 +273,7 @@ abstract class WasmInstance {
       throw UnsupportedError('asyncAllocAndWrite');
   Future<void> asyncDealloc({required int ptr, required int len}) async {}
   Future<String?> asyncTakeResult({required int handle}) async => null;
-  Future<String?> asyncLastError() async => null;
+  Future<String?> asyncLastError({required int handle}) async => null;
   Future<List<WasmVal>> callFunctionByName({
     required String name,
     required List<WasmVal> args,

@@ -1075,16 +1075,23 @@ impl GrainWasmModuleId {
     }
 
     /// Reads `last_error()` inside the instance lock (async path).
-    pub fn async_last_error(&self) -> Result<Option<String>> {
+    /// Reads the guest's terminal error for [handle] inside the instance lock
+    /// (async path). Prefers the v1 per-task export `last_error_for(handle)`
+    /// and falls back to the global `last_error()` slot for v0.2 plugins.
+    pub fn async_last_error(&self, handle: i32) -> Result<Option<String>> {
         let instance = registry_get(self.0);
         let mut value = lock_instance(&instance);
         let inst = value
             .instance
             .ok_or_else(|| anyhow::anyhow!("instance not created"))?;
-        let Some(err) = inst.get_func(&mut value.store, "last_error") else {
-            return Ok(None);
+        let (err, inputs) = match inst.get_func(&mut value.store, "last_error_for") {
+            Some(f) => (f, vec![WasmVal::i32(handle)]),
+            None => match inst.get_func(&mut value.store, "last_error") {
+                Some(f) => (f, vec![]),
+                None => return Ok(None),
+            },
         };
-        let outputs = self.call_guest_on_store(&mut value.store, err, vec![])?;
+        let outputs = self.call_guest_on_store(&mut value.store, err, inputs)?;
         let ptr = outputs.first().and_then(WasmVal::as_i32).unwrap_or(0);
         if ptr <= 0 {
             return Ok(None);

@@ -207,6 +207,7 @@ abstract class RustLibApi extends BaseApi {
 
   Future<String?> crateApiGrainWasmModuleIdAsyncLastError({
     required GrainWasmModuleId that,
+    required int handle,
   });
 
   Future<String?> crateApiGrainWasmModuleIdAsyncTakeResult({
@@ -1273,14 +1274,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @override
   Future<String?> crateApiGrainWasmModuleIdAsyncLastError({
     required GrainWasmModuleId that,
+    required int handle,
   }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           var arg0 = cst_encode_box_autoadd_grain_wasm_module_id(that);
+          var arg1 = cst_encode_i_32(handle);
           return wire.wire__crate__api__grain_wasm_module_id_async_last_error(
             port_,
             arg0,
+            arg1,
           );
         },
         codec: DcoCodec(
@@ -1288,7 +1292,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: dco_decode_AnyhowException,
         ),
         constMeta: kCrateApiGrainWasmModuleIdAsyncLastErrorConstMeta,
-        argValues: [that],
+        argValues: [that, handle],
         apiImpl: this,
       ),
     );
@@ -1297,7 +1301,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiGrainWasmModuleIdAsyncLastErrorConstMeta =>
       const TaskConstMeta(
         debugName: "grain_wasm_module_id_async_last_error",
-        argNames: ["that"],
+        argNames: ["that", "handle"],
       );
 
   @override

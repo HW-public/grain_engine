@@ -595,6 +595,7 @@ fn wire__crate__api__grain_wasm_module_id_async_dealloc_impl(
 fn wire__crate__api__grain_wasm_module_id_async_last_error_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     that: impl CstDecode<crate::api::GrainWasmModuleId>,
+    handle: impl CstDecode<i32>,
 ) {
     FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::DcoCodec, _, _>(
         flutter_rust_bridge::for_generated::TaskInfo {
@@ -604,10 +605,12 @@ fn wire__crate__api__grain_wasm_module_id_async_last_error_impl(
         },
         move || {
             let api_that = that.cst_decode();
+            let api_handle = handle.cst_decode();
             move |context| {
                 transform_result_dco::<_, _, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || {
-                        let output_ok = crate::api::GrainWasmModuleId::async_last_error(&api_that)?;
+                        let output_ok =
+                            crate::api::GrainWasmModuleId::async_last_error(&api_that, api_handle)?;
                         Ok(output_ok)
                     })(),
                 )
@@ -6418,8 +6421,9 @@ mod io {
     pub extern "C" fn frbgen_grain_engine_wire__crate__api__grain_wasm_module_id_async_last_error(
         port_: i64,
         that: *mut wire_cst_grain_wasm_module_id,
+        handle: i32,
     ) {
-        wire__crate__api__grain_wasm_module_id_async_last_error_impl(port_, that)
+        wire__crate__api__grain_wasm_module_id_async_last_error_impl(port_, that, handle)
     }
 
     #[unsafe(no_mangle)]
@@ -9115,8 +9119,9 @@ mod web {
     pub fn wire__crate__api__grain_wasm_module_id_async_last_error(
         port_: flutter_rust_bridge::for_generated::MessagePort,
         that: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
+        handle: i32,
     ) {
-        wire__crate__api__grain_wasm_module_id_async_last_error_impl(port_, that)
+        wire__crate__api__grain_wasm_module_id_async_last_error_impl(port_, that, handle)
     }
 
     #[wasm_bindgen]

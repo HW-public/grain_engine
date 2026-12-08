@@ -354,6 +354,7 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
       'take_result',
       'free_result',
       'last_error',
+      'last_error_for',
       'spin',
       'panic',
       'boom',
@@ -800,8 +801,9 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
           _functions['free_result']!([ptr]);
         }
       }
-      // ptr == 0：未完成或出错。last_error 非空即终态错误。
-      final errPtr = (_functions['last_error']!([]).first as num).toInt();
+      // ptr == 0：未完成或出错。错误导出非空即终态错误。
+      // v1：优先按 handle 取（并发任务互不串扰），旧插件回退全局单槽。
+      final errPtr = _errorPointer(guestHandle);
       if (errPtr > 0) {
         final errJson = _decodeCstr(memory.view, errPtr);
         _functions['free_result']!([errPtr]);
@@ -841,6 +843,25 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
     }
   }
 
+  /// Terminal-error pointer for [guestHandle] (sync path).
+  ///
+  /// v1 plugins export `last_error_for(handle)` so concurrent tasks do not
+  /// overwrite each other's error slot; v0.2 plugins only have the global
+  /// `last_error()` and fall back to it.
+  int _errorPointer(int guestHandle) {
+    final perTask = _functions['last_error_for'];
+    if (perTask != null) {
+      return _guard(
+        'last_error_for',
+        () => (perTask([guestHandle]).first as num).toInt(),
+      );
+    }
+    return _guard(
+      'last_error',
+      () => (_functions['last_error']!([]).first as num).toInt(),
+    );
+  }
+
   /// Async-path pump: `take_result` / `last_error` run on a frb worker and
   /// their guest-memory reads plus `free_result` happen in Rust under the
   /// instance lock. The Dart isolate never touches guest memory here.
@@ -855,7 +876,7 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
       if (result != null) return result;
       final errJson = await _guardAsync(
         'last_error',
-        () => instance.asyncLastError(),
+        () => instance.asyncLastError(handle: guestHandle),
       );
       if (errJson != null) {
         throw grainExceptionFromEnvelope(name, errJson);

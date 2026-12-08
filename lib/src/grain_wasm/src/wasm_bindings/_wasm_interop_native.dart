@@ -617,7 +617,8 @@ class _Instance extends WasmInstance {
       builder.mod.asyncTakeResult(handle: handle);
 
   @override
-  Future<String?> asyncLastError() => builder.mod.asyncLastError();
+  Future<String?> asyncLastError({required int handle}) =>
+      builder.mod.asyncLastError(handle: handle);
 
   @override
   Future<List<WasmVal>> callFunctionByName({

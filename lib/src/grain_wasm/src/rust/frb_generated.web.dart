@@ -2305,9 +2305,11 @@ class RustLibWire implements BaseWire {
   void wire__crate__api__grain_wasm_module_id_async_last_error(
     NativePortType port_,
     JSAny that,
+    int handle,
   ) => wasmModule.wire__crate__api__grain_wasm_module_id_async_last_error(
     port_,
     that,
+    handle,
   );
 
   void wire__crate__api__grain_wasm_module_id_async_take_result(
@@ -3003,6 +3005,7 @@ extension type RustLibWasmModule._(JSObject _) implements JSObject {
   external void wire__crate__api__grain_wasm_module_id_async_last_error(
     NativePortType port_,
     JSAny that,
+    int handle,
   );
 
   external void wire__crate__api__grain_wasm_module_id_async_take_result(

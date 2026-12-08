@@ -3215,10 +3215,12 @@ class RustLibWire implements BaseWire {
   void wire__crate__api__grain_wasm_module_id_async_last_error(
     int port_,
     ffi.Pointer<wire_cst_grain_wasm_module_id> that,
+    int handle,
   ) {
     return _wire__crate__api__grain_wasm_module_id_async_last_error(
       port_,
       that,
+      handle,
     );
   }
 
@@ -3228,6 +3230,7 @@ class RustLibWire implements BaseWire {
           ffi.Void Function(
             ffi.Int64,
             ffi.Pointer<wire_cst_grain_wasm_module_id>,
+            ffi.Int32,
           )
         >
       >(
@@ -3236,7 +3239,7 @@ class RustLibWire implements BaseWire {
   late final _wire__crate__api__grain_wasm_module_id_async_last_error =
       _wire__crate__api__grain_wasm_module_id_async_last_errorPtr
           .asFunction<
-            void Function(int, ffi.Pointer<wire_cst_grain_wasm_module_id>)
+            void Function(int, ffi.Pointer<wire_cst_grain_wasm_module_id>, int)
           >();
 
   void wire__crate__api__grain_wasm_module_id_async_take_result(
