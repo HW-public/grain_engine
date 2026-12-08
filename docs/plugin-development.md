@@ -102,6 +102,9 @@ plugin.dispose();
   `latest`/`search`/`detail`/`watch` 进入 guest 前补足 N（同步与异步传输两条
   路径都一样）。需要单次跑重计算的插件（签名、PoW 一类）靠它声明自己的算力
   需求，不必让宿主为所有插件统一调高预算。
+- 插件也可以在自己的 metadata 里写 `"perCallFuel": N` 自报需求，宿主读到后
+  按「宿主上限 与 插件申请 取较小值」生效；插件不写就沿用宿主配置。这样同一个
+  引擎既能装轻量插件，也能装需要更多算力的插件，而无需为每个插件改宿主代码。
 - `GrainPlugin.instantiate(path, epochInterruption: true, epochTickMillis: 100)`
   按**时间**中断（wasmtime 后端）：引擎每 `epochTickMillis` 递增 epoch，
   guest 调用超过预算即被 trap。用 `plugin.setGuestCallBudget(Duration(...))`

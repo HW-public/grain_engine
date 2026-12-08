@@ -26,6 +26,7 @@ import 'package:dio/dio.dart';
 import '../doc_worker.dart';
 import '../exceptions.dart';
 import '../http/grain_http_client.dart';
+import '../protocol/accept_status.dart';
 import '../source_provider.dart';
 import '../stdlib/maccms.dart';
 
@@ -45,12 +46,14 @@ class RuleSource implements SourceProvider {
     required String metadata,
     required Map<String, dynamic> rule,
     required Set<AllowedOrigin> allowedOrigins,
+    AcceptedStatuses? acceptStatus,
     String? sourcePath,
     RuleRequestFn? request,
   }) : _name = name,
        _metadata = metadata,
        _rule = rule,
        _allowedOrigins = allowedOrigins,
+       _acceptStatus = acceptStatus,
        _sourcePath = sourcePath,
        _client = request == null
            ? GrainHttpClient(allowedOrigins: allowedOrigins)
@@ -74,6 +77,7 @@ class RuleSource implements SourceProvider {
       metadata: parsed.metadata,
       rule: parsed.rule,
       allowedOrigins: parsed.origins,
+      acceptStatus: parsed.acceptStatus,
       request: request,
     );
   }
@@ -90,6 +94,7 @@ class RuleSource implements SourceProvider {
       metadata: parsed.metadata,
       rule: parsed.rule,
       allowedOrigins: parsed.origins,
+      acceptStatus: parsed.acceptStatus,
       request: request,
     );
   }
@@ -165,6 +170,7 @@ class RuleSource implements SourceProvider {
       metadata: metadata,
       rule: rule,
       origins: origins,
+      acceptStatus: _acceptedStatuses(id, rule['acceptStatus']),
     );
   }
 
@@ -178,6 +184,7 @@ class RuleSource implements SourceProvider {
       metadata: parsed.metadata,
       rule: parsed.rule,
       allowedOrigins: parsed.origins,
+      acceptStatus: parsed.acceptStatus,
       sourcePath: path,
       request: request,
     );
@@ -203,6 +210,9 @@ class RuleSource implements SourceProvider {
   /// 持有自己捕获的 spec，不受替换影响。
   Map<String, dynamic> _rule;
   final Set<AllowedOrigin> _allowedOrigins;
+
+  /// 规则声明的「正常响应」状态码；null = 默认 2xx/3xx。
+  AcceptedStatuses? _acceptStatus;
   GrainHttpClient? _client;
   late final RuleRequestFn _request;
   bool _disposed = false;
@@ -216,6 +226,19 @@ class RuleSource implements SourceProvider {
   String _metadata;
 
   String get base => _rule['base'] as String;
+
+  /// 解析 `acceptStatus`：缺省 = 2xx/3xx（既有行为）。
+  ///
+  /// 站点的「正常响应」不一定用 2xx 表达（反爬挑战页常用 850，有的站点用
+  /// 200 之外的码表示正常数据）。约定放在规则里，引擎只执行约定，不认识
+  /// 任何具体数字。
+  static AcceptedStatuses? _acceptedStatuses(String id, Object? spec) {
+    try {
+      return parseAcceptStatus(spec, field: 'acceptStatus');
+    } on AcceptStatusFormatException catch (e) {
+      throw AbiError(id, e.message);
+    }
+  }
 
   /// 从 [load] 记住的源路径重新读取并原子替换规则。
   ///
@@ -239,6 +262,7 @@ class RuleSource implements SourceProvider {
     _rule = parsed.rule;
     _name = parsed.name;
     _metadata = parsed.metadata;
+    _acceptStatus = parsed.acceptStatus;
     // 权限集合变化时换新客户端；旧客户端延迟关闭，避免打断在途请求。
     final old = _client;
     if (old != null && !_sameOrigins(_allowedOrigins, parsed.origins)) {
@@ -387,12 +411,12 @@ class RuleSource implements SourceProvider {
   // 传输
   // ---------------------------------------------------------------------------
 
-  /// 发起请求，并把「非成功状态码」统一变成 [CapabilityError]。
+  /// 发起请求，并按规则约定的「正常状态码」判定成功与否。
   ///
-  /// 传输层（[GrainHttpClient]）对任何状态码都返回完整响应（含正文），
-  /// 由这里按规则语义判定成功与否：规则是「取数据」的声明式描述，只有
-  /// 2xx/3xx 的正文才是它要解析的东西；其余状态视为能力层失败，带上
-  /// [CapabilityError.httpStatus] 供调用方区分风控/限流/维护页。
+  /// 传输层（[GrainHttpClient]）对任何状态码都返回完整响应（含正文）；
+  /// 哪些状态码算「取到了数据」由规则决定：缺省 2xx/3xx，规则可用
+  /// `acceptStatus` 声明别的约定（例如站点用 850 表示正常挑战页/正常数据）。
+  /// 不在约定内的状态视为能力层失败，带上 [CapabilityError.httpStatus]。
   Future<GrainHttpResponse> _fetch(
     String url,
     String method,
@@ -400,7 +424,11 @@ class RuleSource implements SourceProvider {
     String? body,
   ) async {
     final response = await _request(url, method, headers, body);
-    if (response.statusCode < 200 || response.statusCode >= 400) {
+    final matcher = _acceptStatus;
+    final accepted = matcher == null
+        ? response.statusCode >= 200 && response.statusCode < 400
+        : matcher.accepts(response.statusCode);
+    if (!accepted) {
       throw CapabilityError(
         id,
         'HTTP ${response.statusCode}',
@@ -1004,6 +1032,7 @@ class _ParsedRule {
     required this.metadata,
     required this.rule,
     required this.origins,
+    required this.acceptStatus,
   });
 
   final String id;
@@ -1011,4 +1040,7 @@ class _ParsedRule {
   final String metadata;
   final Map<String, dynamic> rule;
   final Set<AllowedOrigin> origins;
+
+  /// 规则约定的「正常响应」状态码；null = 宿主默认（2xx/3xx）。
+  final AcceptedStatuses? acceptStatus;
 }
