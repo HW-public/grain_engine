@@ -103,7 +103,10 @@ last_error_for(handle:i32) -> ptr   // 0 = 该 handle 无错误；非 0 = 错误
 - 每个错误指针只取一次（take-and-clear，与 `last_error()` 相同）；
   任务经 `free_result` 回收时其错误槽一并清除。
 - **PDK 现状（2026-12-07）**：`grain_pdk` 已导出 `last_error_for(handle)`，
-  错误表按 handle 分槽；`last_error()` 语义保持不变。宿主侧 `pump()` 优先新导出。
+  错误表按 handle 分槽；`last_error()` 语义保持不变。
+- **宿主现状（2026-12-08）**：同步与异步两条 pump 路径都已实现「优先
+  `last_error_for(handle)`，无该导出时回退 `last_error()`」，判决项
+  `ac_last_error_for_test.dart`（AC17）。
 
 ### v0.2 → v1 兼容矩阵（§12.5）
 
