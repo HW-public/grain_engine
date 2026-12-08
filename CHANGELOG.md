@@ -5,6 +5,8 @@
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-08
+
 ### Added
 
 - M1 Step 1：新增 `doc.open` / `doc.extract` / `doc.close` 文档解析与批量字段
@@ -22,6 +24,34 @@
 - ABI v0.2：新增可选 guest 导出 `detail(url)` / `watch(url)` 与宿主
   `callDetail`/`callWatch`；360zy、bili-wbi 示例插件实现，harness 追加
   [7]/[8] 两项判决
+
+### Fixed
+
+- wasm trap 不再 abort 宿主进程：仓库内 vendored wasmtime-runtime 把 libcall
+  帧声明为 `extern "C-unwind"`，fuel 耗尽与 epoch 到期都成为可捕获的普通错误
+- `perCallFuel` 在异步路径（`offMainIsolate`，默认开启）逐调用补充，此前第二次
+  调用即 trap
+- 异步泵不再把「宿主结果已完成但 guest 尚未消费」误判为死锁
+- off-main 路径 `grain_event_wait` 先判容量、投递成功后才删除响应，修复所有
+  >64 KiB 响应挂到超时的问题
+- 文档选择器改为装载期探针校验：`package:html` 不支持的伪类（含
+  `:first-of-type`）在装载时即以 `abi` 错误拒绝，不再等请求期抛原始异常
+
+### Changed
+
+- 新增 epoch 时间中断与单次调用时间预算；guest 调用移出主 isolate，长 CPU
+  调用期间主 isolate 保持响应
+- 每实例内存配额（`maxMemoryBytes`，默认 16 MiB）与权限 v1（`permissions.net`
+  三元组、私有网段默认拒绝、`enforceMetadata`）
+- 错误信封 v1 定稿五个错误码：`plugin` / `http` / `permission` / `sandbox` / `abi`
+- HTTP 响应不再按状态码丢弃：4xx/5xx 与非标准状态码的正文与头一并送达 guest，
+  仅传输层失败回 `code:"http"`
+- 规则源 schema 1 新增可选顶层 `acceptStatus`
+
+### Removed
+
+- armeabi-v7a（32 位 ARM）原生库：wasmi 后端已决策不做，旧 `.so` 从仓库删除，
+  构建脚本对该 ABI 显式拒绝
 
 ## [1.0.0] - 2026-12-03
 
