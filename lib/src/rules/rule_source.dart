@@ -383,6 +383,33 @@ class RuleSource implements SourceProvider {
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // 传输
+  // ---------------------------------------------------------------------------
+
+  /// 发起请求，并把「非成功状态码」统一变成 [CapabilityError]。
+  ///
+  /// 传输层（[GrainHttpClient]）对任何状态码都返回完整响应（含正文），
+  /// 由这里按规则语义判定成功与否：规则是「取数据」的声明式描述，只有
+  /// 2xx/3xx 的正文才是它要解析的东西；其余状态视为能力层失败，带上
+  /// [CapabilityError.httpStatus] 供调用方区分风控/限流/维护页。
+  Future<GrainHttpResponse> _fetch(
+    String url,
+    String method,
+    Map<String, dynamic>? headers,
+    String? body,
+  ) async {
+    final response = await _request(url, method, headers, body);
+    if (response.statusCode < 200 || response.statusCode >= 400) {
+      throw CapabilityError(
+        id,
+        'HTTP ${response.statusCode}',
+        httpStatus: response.statusCode,
+      );
+    }
+    return response;
+  }
+
   Future<String> _execute(
     String op,
     Map<String, dynamic> spec,
@@ -395,7 +422,7 @@ class RuleSource implements SourceProvider {
         ? null
         : _expand('${spec['body']}', vars, encode: false);
 
-    final response = await _request(url, method, headers, body);
+    final response = await _fetch(url, method, headers, body);
     final parser = spec['parser'] as String?;
 
     if (parser == 'maccms:list') {
@@ -613,7 +640,7 @@ class RuleSource implements SourceProvider {
       encode: false,
     );
     final method = (spec['method'] as String? ?? 'GET').toUpperCase();
-    final response = await _request(
+    final response = await _fetch(
       requestUrl,
       method,
       _headersFor(spec, vars),

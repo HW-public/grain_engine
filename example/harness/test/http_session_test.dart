@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:grain_engine/src/http/grain_http_client.dart';
 
@@ -165,13 +164,16 @@ void main() {
     );
   });
 
-  test('keeps DioException for a 404 response', () async {
+  test('returns a non-2xx response with its status and body intact', () async {
     final client = createClient(allowedHosts: {'127.0.0.1'});
 
-    await expectLater(
-      client.request(url: '$baseUrl/404', method: 'GET'),
-      throwsA(isA<DioException>()),
-    );
+    // Any completed HTTP exchange is data: status, headers and body all reach
+    // the caller. Dropping the body would make challenge/limit pages (which
+    // often use non-standard status codes) impossible to handle.
+    final response = await client.request(url: '$baseUrl/404', method: 'GET');
+
+    expect(response.statusCode, HttpStatus.notFound);
+    expect(response.body, 'not-found');
   });
 
   group('AllowedOrigin matching', () {

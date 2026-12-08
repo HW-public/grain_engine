@@ -63,7 +63,7 @@ v1 信封判别码定稿为 **5 个错误码 + `ok`**：
 | --- | --- | --- | --- |
 | `ok` | 信封形式的成功响应（载荷型成功如 `{"status":...}` 不要求信封化） | — | — |
 | `plugin` | 插件自身逻辑/业务错误（guest `Error::msg`） | `plugin` | `PluginLogicError` |
-| `http` | 宿主能力层失败（网络、源站非 2xx 语义）；`httpStatus` 带源站状态码 | `http` | `CapabilityError(httpStatus)` |
+| `http` | 宿主能力层失败：**传输层**失败（连不上、超时、TLS 错，无响应体）。能拿到响应的任何状态码都走成功信封 | `http` | `CapabilityError(httpStatus)` |
 | `permission` | 能力权限拒绝：主机白名单/权限三元组不匹配（`host not allowed`） | `permission` | `PermissionError` |
 | `sandbox` | 沙箱/资源：fuel/epoch 耗尽、内存配额超限、宿主结果表打满、pump 超时 | `fuel` + `timeout` 并入 | `SandboxError` |
 | `abi` | 协议违例：缺导出、import 形状不符、非法请求、版本不符、结果缓冲耗尽 | `abi` | `AbiError` |
@@ -210,6 +210,12 @@ guest handle 形如 `0x40000000 | slab_index`，永不与 host handle（<0x40000
 
 http 响应的 `headers` 必须含原始 `Date` 头——wasm 内无时钟，插件靠它推导时间。
 
+**任何状态码都是成功往返**：一次 HTTP 交换只要拿到了响应，宿主就把
+`status`/`headers`/`body` 原样放进成功信封——包括 4xx/5xx 与非标准状态码
+（如反爬挑战页常用的 850）。插件据此自行判断语义；丢弃正文只会让这类
+页面无法处理。传输层失败（连不上、超时、TLS 错）才回 `code:"http"` 信封，
+此时没有可用的响应体。
+
 响应体按 `Content-Type` charset → 前 4 KB 内 `<meta charset>` → 严格 UTF-8 →
 GBK 回退的顺序解码，支持 utf-8、gbk（gb2312/gb18030 归一化）、big5、latin1。
 每个插件实例持有独立的内存 cookie jar，自动处理 `Set-Cookie` 与后续请求的
@@ -228,7 +234,7 @@ isolate 进行，单次调用 5 s 硬超时（超时 kill 并重建 worker），
 | code | 语义 | 宿主侧异常 |
 | --- | --- | --- |
 | `plugin` | 插件自身逻辑/业务错误（guest `Error::msg`） | `PluginLogicError` |
-| `http` | 宿主能力层失败（网络、源站非 2xx 语义）；`httpStatus` 带上源站状态码 | `CapabilityError(httpStatus)` |
+| `http` | 宿主能力层失败：传输层失败（连不上、超时、TLS 错）；有响应时任何状态码都是成功信封 | `CapabilityError(httpStatus)` |
 | `abi` | 协议违例：缺导出、import 形状不符、非法请求、结果缓冲耗尽 | `AbiError` |
 | `fuel` | 沙箱/资源：fuel 耗尽、宿主结果表打满 | `SandboxError` |
 | `permission` | 能力权限拒绝：主机白名单/权限三元组不匹配（`host not allowed`） | `PermissionError` |

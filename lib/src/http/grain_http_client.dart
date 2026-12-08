@@ -168,8 +168,11 @@ class GrainHttpClient {
            receiveTimeout: receiveTimeout ?? const Duration(seconds: 30),
            responseType: ResponseType.bytes,
            followRedirects: false,
-           validateStatus: (status) =>
-               status != null && status >= 200 && status < 400,
+           // 任何源站状态码都是「一次成功的 HTTP 往返」：状态、头、正文原样
+           // 交给调用方。非 2xx 的正文同样是数据（风控/挑战/限流页），丢弃它
+           // 会让插件永远无法识别需要处理的页面。传输层失败（连不上、超时）
+           // 仍抛 DioException。
+           validateStatus: (status) => status != null,
          ),
        ) {
     _dio.interceptors.add(CookieManager(CookieJar()));
