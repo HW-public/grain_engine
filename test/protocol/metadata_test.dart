@@ -65,27 +65,6 @@ void main() {
       () => GrainPluginMetadata.parse(_json({'maxMemoryBytes': 0})),
       throwsA(isA<MetadataFormatException>()),
     );
-    expect(
-      () => GrainPluginMetadata.parse(_json({'perCallFuel': 0})),
-      throwsA(isA<MetadataFormatException>()),
-    );
-    expect(
-      () => GrainPluginMetadata.parse(_json({'perCallFuel': 'much'})),
-      throwsA(isA<MetadataFormatException>()),
-    );
-  });
-
-  test('perCallFuel is optional and parsed when declared', () {
-    expect(
-      GrainPluginMetadata.parse(_json({'abiVersion': 1})).perCallFuel,
-      isNull,
-    );
-    expect(
-      GrainPluginMetadata.parse(
-        _json({'abiVersion': 1, 'perCallFuel': 1500000000}),
-      ).perCallFuel,
-      1500000000,
-    );
   });
 
   test('capabilitiesWithin intersects with host support, order-preserving', () {

@@ -31,8 +31,6 @@ v1.x 内只增不改（新增可选导出、新增 metadata 字段、新增错�
 | `capabilities` | string[] | ✅（v1 插件） | 能力声明，如 `["http","log","md5"]`。宿主只注册「插件声明 ∩ 宿主支持 ∩ 模块实际 import」；v1 语义 fail-closed（未声明 → 拒绝装载），`compatV02()` 过渡模式放行 + warn |
 | `permissions` | object | v1 必填（fail-closed） | 权限声明（见下）。v1 插件缺省 = 全部网络请求被拒；私有网段永远默认拒绝，显式 host 也需 `allowPrivateNetwork` 放行（AC10） |
 | `maxMemoryBytes` | int | 可选 | 内存配额上限，缺省 **16 MiB**（`16777216`）。宿主 ResourceLimiter 按增量拒绝，`memory.grow` 超限 trap（`SandboxError`） |
-| `perCallFuel` | int | 可选 | **单次调用**的燃料预算（指令数），插件自报算力需求（签名、PoW、大页解析等）。宿主每次调用前补足该值；宿主若配置了上限，取两者**较小值**——插件可以申请，但不能越过宿主封顶。未声明时沿用宿主配置 |
-
 > **状态码约定写在哪**：HTTP 传输层对所有状态码一视同仁（能拿到响应就交付
 > `status`/`headers`/`body`），因此 **wasm 插件不需要声明任何状态码**——它读
 > `status` 自行判断即可。只有声明式规则源（`RuleSource`）需要知道「哪个码算

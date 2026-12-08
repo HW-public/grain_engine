@@ -96,19 +96,11 @@ plugin.dispose();
 ```
 
 资源控制：
-- `GrainPlugin.instantiate(path, consumeFuel: true, fuelAmount: 100000)`
-  给插件加 fuel 上限（指令预算）。
-- `perCallFuel: N`（需 `consumeFuel: true`）是**每次调用**的预算：宿主在每次
-  `latest`/`search`/`detail`/`watch` 进入 guest 前补足 N（同步与异步传输两条
-  路径都一样）。需要单次跑重计算的插件（签名、PoW 一类）靠它声明自己的算力
-  需求，不必让宿主为所有插件统一调高预算。
-- 插件也可以在自己的 metadata 里写 `"perCallFuel": N` 自报需求，宿主读到后
-  按「宿主上限 与 插件申请 取较小值」生效；插件不写就沿用宿主配置。这样同一个
-  引擎既能装轻量插件，也能装需要更多算力的插件，而无需为每个插件改宿主代码。
 - `GrainPlugin.instantiate(path, epochInterruption: true, epochTickMillis: 100)`
   按**时间**中断（wasmtime 后端）：引擎每 `epochTickMillis` 递增 epoch，
   guest 调用超过预算即被 trap。用 `plugin.setGuestCallBudget(Duration(...))`
-  设单次调用预算（默认 30 s）。
+  设单次调用预算（默认 30 s）。**时间预算是宿主策略**：插件不声明、也不能
+  申请，由宿主按统一口径设定；重计算插件与普通插件共用同一份预算。
 - `GrainPlugin.instantiate(path, maxMemoryBytes: 16 * 1024 * 1024)` 设线性内存配额
   （默认 16 MiB），超出即 `memory.grow` 失败。
 - trap（guest panic/unreachable/fuel 耗尽/epoch 到期）只影响该实例，宿主进程与
