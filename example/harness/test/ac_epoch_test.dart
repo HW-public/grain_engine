@@ -21,6 +21,9 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:grain_engine/grain_engine.dart';
+import 'package:grain_engine/src/grain_wasm/src/rust/api.dart' as api;
+import 'package:grain_engine/src/native_bootstrap.dart'
+    show ensureBundledGrainWasmNative;
 
 final _wasmPath = File(
   '${Directory.current.path}/../../pdk/rust/target/wasm32-unknown-unknown/'
@@ -70,10 +73,10 @@ void main() {
     trap.dispose();
   }, timeout: const Timeout(Duration(seconds: 60)));
 
-  // NOTE: a synchronous guest call still blocks the Dart isolate while it
-  // runs — that is v1 stage 1.4b (off-isolate execution), not yet implemented.
-  // What epoch guarantees is that such a call now has a bounded runtime, so
-  // the event loop resumes shortly afterwards instead of hanging forever.
+  // NOTE: this calls the export directly, so it exercises only the bounded
+  // runtime guarantee. Off-isolate execution (v1 stage 1.4b) is covered by
+  // `ac_off_isolate_test`; the combination — async path + epoch trap — is
+  // AC18 below.
   test('AC2: event loop resumes promptly after a bounded guest spin', () async {
     final plugin = await GrainPlugin.instantiate(
       _wasmPath,
@@ -103,4 +106,44 @@ void main() {
     timer.cancel();
     expect(ticks, greaterThan(3));
   }, timeout: const Timeout(Duration(seconds: 60)));
+
+  // AC18: epoch trap through the async (off-isolate) transport. The trap comes
+  // back as a normal error on the worker thread; the instance lock must be
+  // released so the next call still works.
+  test('AC18: async guest call traps and the instance stays usable', () async {
+    await ensureBundledGrainWasmNative();
+    final bytes = await api.parseWatFormat(wat: _spinWat);
+    final file = File('${Directory.systemTemp.path}/grain_ac18_$pid.wasm')
+      ..writeAsBytesSync(bytes);
+    GrainPlugin? plugin;
+    try {
+      plugin = await GrainPlugin.instantiate(
+        file.path,
+        epochInterruption: true,
+        epochTickMillis: 50,
+      );
+      plugin.setGuestCallBudget(const Duration(milliseconds: 200));
+
+      await expectLater(
+        plugin.export('spin')!.callAsync(const []),
+        throwsA(anything),
+      );
+
+      // Lock released, instance healthy: a plain export still evaluates.
+      expect(plugin.export('add')!([40, 2]).first, 42);
+    } finally {
+      plugin?.dispose();
+      file.deleteSync();
+    }
+  }, timeout: const Timeout(Duration(seconds: 60)));
 }
+
+const _spinWat = r'''
+(module
+  (memory (export "memory") 1)
+  (func (export "spin") (loop $l (br $l)))
+  (func (export "add") (param i32 i32) (result i32)
+    local.get 0
+    local.get 1
+    i32.add))
+''';
