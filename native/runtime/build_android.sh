@@ -17,17 +17,17 @@
 #   - src/api.rs 顶部硬编码 `use wasmtime::*;`，没有任何 `cfg(feature =
 #     "wasmi")` 分支；Cargo.toml 的 wasmi feature 也没有依赖映射。
 #     因此 `--no-default-features --features wasmi` 无法编译本 crate。
-#   - armeabi-v7a 需要 wasmi（wasmtime 14 不支持 armv7）。在 wasmi 版
-#     api.rs 落地之前，本脚本对 armeabi-v7a **直接报错退出**，绝不产出
+#   - armeabi-v7a 需要 wasmi（wasmtime 14 不支持 armv7）。wasmi 已决策不做
+#     （2026-12-08），本脚本对 armeabi-v7a **直接报错退出**，绝不产出
 #     一个后端错误的二进制。
 #
-# TODO(发布前必须处理)：仓库内已提交的 android/src/main/jniLibs/*.so
-#   是 12-03 的旧构建，早于 trap 修复（wasmtime libcall 帧
-#   `extern "C-unwind"`），且不含 stage-0.9 的 REGISTRY/epoch。
-#   它们必须在发布前用 NDK 重新编译：
+# 产物状态（2026-12-08）：android/src/main/jniLibs/ 内 arm64-v8a 与 x86_64 的
+#   `.so` 已用 NDK r28c 重编（含 C-unwind trap 修复、stage-0.9 REGISTRY 与
+#   epoch），16KB 对齐已用 NDK llvm-readelf 验证。旧的 armeabi-v7a `.so` 已
+#   从仓库删除（它早于上述修复）。重新生成：
 #     ANDROID_NDK_HOME=<ndk> ./build_android.sh jniLibs
 #     cp -r jniLibs/* ../android/src/main/jniLibs/
-#   在此之前，Android 端的 trap 行为不被保证；不要把这些 .so 当作已验证。
+#   源码改动后务必重编并同期提交（CI release.yml 有 dll/so 落后检测）。
 set -euo pipefail
 
 cd "$(dirname "$0")"

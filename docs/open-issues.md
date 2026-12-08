@@ -120,8 +120,10 @@
   （旧副本重新出现即失败），并在 `.github/workflows/rust.yaml` 增加 `runtime` job。
 - **顺带发现**：`Cargo.wasmtime.toml` 曾缺少 `[patch.crates-io]` 的 C-unwind
   修复，因此旧 Android 构建连 trap 修复也一起丢失——这也是删除它的另一个理由。
-- **剩余**：拆三 crate（runtime-core / runtime-wasmtime / runtime-wasmi）仍随
-  wasmi 实现一起做；Android `.so` 需在 NDK 环境重编（见 `docs/engine-runtime.md`）。
+- **剩余**：拆三 crate（runtime-core / runtime-wasmtime / runtime-wasmi）**仅当
+  wasmi 立项时才需要**；wasmi / armeabi-v7a 已决策不做（2026-12-08，见
+  `docs/engine-runtime.md`「决策：不实现 wasmi」）。Android `.so` 的
+  arm64-v8a / x86_64 已于 2026-12-08 用 NDK r28c 重编，旧 armv7 `.so` 已删除。
 
 ---
 

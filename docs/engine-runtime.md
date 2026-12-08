@@ -75,24 +75,34 @@ cp -r jniLibs/* ../android/src/main/jniLibs/     # 放进插件模块
 脚本行为（2026-12-07 起，已移除 `cp` 覆盖源码的旧流程）：
 
 - `arm64-v8a` / `x86_64`：wasmtime 后端（唯一实现 `src/api.rs`）
-- `armeabi-v7a`：**当前不可用**。wasmi 分支实现尚未落地，脚本会以退出码 2
-  明确拒绝产出该 ABI，而不是复制一份错误的源码树
+- `armeabi-v7a`：**不支持（已决策不做）**。脚本以退出码 2 明确拒绝该 ABI，
+  而不是产出错误后端的二进制
 - 脚本绝不改写 `src/api.rs`；`Cargo.toml` 是唯一 manifest
 - 16KB 页对齐由 `.cargo/config.toml` 的 `-Wl,-z,max-page-size=16384` 保证
 
-> **wasmi 后端的硬约束（2026-12-08 调研结论）**：`wasmi_wasi 0.31.2` 依赖
-> `wasi-common 2.0.2`，而 `wasmtime-wasi 14` 依赖 `wasi-common 14.0.4`；两者
-> 都声明 `links = "wasi-common-19"`，**cargo 永远无法在同一依赖图里共存**。
-> 因此 wasmi 后端若要做，只能不带 WASI（`--no-default-features --features
-> wasmi`），并把 `WasiConfig` 在 wasmi 下明确报错。这条约束决定了 wasmi 不是
-> 「复制旧快照改改 cfg」那么简单，需单独立项。
-
-> **Android 产物状态（2026-12-08 更新）**：
+> **决策：不实现 wasmi / armeabi-v7a（2026-12-08，产品确认）**
+>
+> 32 位 ARM（armeabi-v7a）需要 wasmi 运行时，因为 wasmtime 14 不支持 armv7。
+> 经评估**决定不做**，理由：
+> 1. 成本高：`api.rs` 硬编码 `use wasmtime::*`，双后端需按类型拆分全部实现
+>    （`Store`/`Linker`/`Caller`/`Memory` 全是不同 crate 的同名类型）。
+> 2. 能力降级：wasmi 无 epoch（只能靠 fuel 中断）、无共享内存/多线程、
+>    ResourceLimiter 语义不同——armv7 用户会拿到明显更弱的安全模型。
+> 3. **依赖硬冲突**：`wasmi_wasi 0.31.2` 依赖 `wasi-common 2.0.2`，`wasmtime-wasi 14`
+>    依赖 `wasi-common 14.0.4`，两者都声明 `links = "wasi-common-19"`，
+>    cargo 永远无法在同一依赖图共存 → wasmi 版只能不带 WASI。
+> 4. 目标设备（2015 年前后的 32 位机）占比持续下降；Google Play 2023 起
+>    已不接收不含 64 位的应用。
+>
+> 若未来需求变化需要恢复，最小路径：新增 `src/api_wasmi.rs`（不动 `api.rs`），
+> lib.rs 按 cfg 选模块，先只支持「无 WASI + fuel 中断」，并在文档明确能力降级。
+>
+> **Android 产物状态（2026-12-08）**：
 > - `arm64-v8a` / `x86_64` 的 `.so` **已用 NDK r28c 重编**（含 C-unwind 补丁、
 >   REGISTRY、epoch），16KB 对齐已用 NDK llvm-readelf 验证。
-> - `armeabi-v7a` 的 `.so` **仍是 12-03 的旧构建**，不含 trap 修复与 epoch。
->   wasmi 落地前无法重编。**发布前必须删除该文件**，否则 armv7 设备会拿到
->   有缺陷的 trap 行为。
+> - `armeabi-v7a` 的旧 `.so` **已从仓库删除**（它早于 trap 修复，留着会让
+>   armv7 设备拿到无法捕获 trap 的运行时）。删除后 Flutter 打包对该 ABI
+>   明确失败，而不是静默发布坏二进制。
 
 ### 分发
 
