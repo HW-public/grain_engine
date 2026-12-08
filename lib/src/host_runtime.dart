@@ -173,6 +173,11 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
       );
   int _nextHostHandle = 1;
 
+  /// 每次登记 host 结果自增。pump 用它判断「这一轮 poll 期间 guest 有没有
+  /// 发起新的 host 调用」：只要还在发起，pump 就不算空转——guest 是在靠
+  /// 自己的状态机推进（典型的 poll 里发请求、下一轮再取结果），不是死锁。
+  int _hostActivity = 0;
+
   /// 本实例打开过、尚未关闭的 docId（契约 §3：dispose 必须全部释放）。
   final Set<int> _docIds = {};
 
@@ -794,6 +799,7 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
     final budget = timeout ?? const Duration(seconds: 30);
     final sw = Stopwatch()..start();
     while (true) {
+      final activityBefore = _hostActivity;
       final ptr = _guard(
         'take_result',
         () => (_functions['take_result']!([guestHandle]).first as num).toInt(),
@@ -820,11 +826,27 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
           .map((r) => r.done.future)
           .toList(growable: false);
       if (pending.isEmpty) {
-        throw PluginException(
-          this,
-          'guest handle ${guestHandle.toRadixString(16)} pending '
-          'but no host work registered',
-        );
+        // See _pumpAsync: a completed-but-unconsumed result or a host call
+        // issued during this poll keeps the task alive; only a truly empty,
+        // idle table means the guest is stuck.
+        if (_hostResults.isEmpty && _hostActivity == activityBefore) {
+          throw PluginException(
+            this,
+            'guest handle ${guestHandle.toRadixString(16)} pending '
+            'but no host work registered',
+          );
+        }
+        final idle = budget - sw.elapsed;
+        if (idle <= Duration.zero) {
+          throw TimeoutError(
+            name,
+            'pump timed out after ${budget.inSeconds}s',
+            detail:
+                'guest handle ${guestHandle.toRadixString(16)} still pending',
+          );
+        }
+        await _yieldPoll(idle);
+        continue;
       }
       final remaining = budget - sw.elapsed;
       if (remaining <= Duration.zero) {
@@ -874,6 +896,7 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
     final budget = timeout ?? const Duration(seconds: 30);
     final sw = Stopwatch()..start();
     while (true) {
+      final activityBefore = _hostActivity;
       final result = await _guardAsync(
         'take_result',
         () => instance.asyncTakeResult(handle: guestHandle),
@@ -891,11 +914,32 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
           .map((r) => r.done.future)
           .toList(growable: false);
       if (pending.isEmpty) {
-        throw PluginException(
-          this,
-          'guest handle ${guestHandle.toRadixString(16)} pending '
-          'but no host work registered',
-        );
+        // No *unsettled* host future to await — but that is not necessarily a
+        // deadlock:
+        //  1. a host result may be completed yet still unconsumed (the guest
+        //     reads it via event_wait on the next poll), or
+        //  2. the guest may have issued a fresh host call during this poll
+        //     (a state machine that requests in one poll, reads the next).
+        // Only when nothing is outstanding AND nothing new was issued is the
+        // plugin genuinely stuck. Otherwise yield and retry.
+        if (_hostResults.isEmpty && _hostActivity == activityBefore) {
+          throw PluginException(
+            this,
+            'guest handle ${guestHandle.toRadixString(16)} pending '
+            'but no host work registered',
+          );
+        }
+        final idle = budget - sw.elapsed;
+        if (idle <= Duration.zero) {
+          throw TimeoutError(
+            name,
+            'pump timed out after ${budget.inSeconds}s',
+            detail:
+                'guest handle ${guestHandle.toRadixString(16)} still pending',
+          );
+        }
+        await _yieldPoll(idle);
+        continue;
       }
       final remaining = budget - sw.elapsed;
       if (remaining <= Duration.zero) {
@@ -915,6 +959,16 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
         );
       }
     }
+  }
+
+  /// 两次空转 poll 之间的让出：把控制权交回事件循环，好让排队中的
+  /// host-call 事件（异步路径）与已完成 future 的回调跑起来。[budget] 是
+  /// 剩余预算——单次让出不超过它，避免吃掉剩余时间。
+  Future<void> _yieldPoll(Duration budget) {
+    final slice = budget < const Duration(milliseconds: 5)
+        ? budget
+        : const Duration(milliseconds: 5);
+    return Future<void>.delayed(slice);
   }
 
   /// 从「NUL 结尾」ABI 缓冲区解码 UTF-8 字符串。
@@ -1007,6 +1061,7 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
       return null;
     }
     _nextHostHandle = handle + 1;
+    _hostActivity++;
     return handle;
   }
 
@@ -1014,6 +1069,7 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
     final handle = _nextHostHandle;
     assert(handle < guestHandleBase);
     _nextHostHandle = handle + 1;
+    _hostActivity++;
     // 同步路径沿用旧语义：不检查上限（调用方立即消费，不占表）。
     _hostResults.register(handle, _HostResult()..complete(responseJson));
     if (_offMainIsolate) {
