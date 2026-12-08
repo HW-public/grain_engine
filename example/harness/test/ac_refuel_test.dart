@@ -44,6 +44,9 @@ void main() {
   late String wasmPath;
 
   setUpAll(() async {
+    // Every test below is skipped without a native library, but a test-level
+    // skip does not stop setUpAll — parseWatFormat needs grain_wasm loaded.
+    if (nativeSkipReason != null) return;
     await ensureBundledGrainWasmNative();
     final bytes = await api.parseWatFormat(wat: _burnWat);
     final file = File('${Directory.systemTemp.path}/grain_refuel_$pid.wasm')
@@ -52,6 +55,7 @@ void main() {
   });
 
   tearDownAll(() {
+    if (nativeSkipReason != null) return;
     final file = File(wasmPath);
     if (file.existsSync()) file.deleteSync();
   });

@@ -33,7 +33,7 @@ void main() {
     final add = plugin.export('add');
     expect(add, isNotNull);
     expect(add!([1, 2]).first, 3);
-  });
+  }, skip: nativeSkipReason);
 
   test('panic() surfaces as a catchable error, process alive', () async {
     final plugin = await GrainPlugin.instantiate(_wasmPath);
@@ -49,7 +49,7 @@ void main() {
     expect(caught, isNotNull, reason: 'wasm unreachable must throw');
     // ignore: avoid_print
     print('[spike] panic() threw: $caught');
-  });
+  }, skip: nativeSkipReason);
 
   // VERDICT (corrected 2026-12-07 with the vendored wasmtime-runtime patch):
   // fuel exhaustion is a normal catchable trap, NOT an abort. The earlier
