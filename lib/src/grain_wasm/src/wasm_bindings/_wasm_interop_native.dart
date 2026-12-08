@@ -199,6 +199,7 @@ WasmFunction _toWasmFunction(
       return result;
     }),
     func,
+    module,
   );
 }
 
@@ -311,6 +312,21 @@ class _References {
         .map((e) => _fromWasmValueRaw(results[i++], e, module))
         .toList(growable: false);
     return mapped;
+  }
+
+  /// Like [executeFunction] but with already-converted Dart argument values
+  /// (used by the async host-call service loop, where args come from a
+  /// `HostCallEvent` rather than a JS/WASM value list).
+  static List<Object?> executeFunctionRaw(int functionId, List<Object?> args) {
+    final ref = _idToReference[functionId];
+    if (ref == null) {
+      throw Exception('Invalid function reference $functionId');
+    }
+    final function = ref.value;
+    if (function is! WasmFunction) {
+      throw Exception('Invalid function reference $functionId $function');
+    }
+    return function.call(args);
   }
 
   static int get globalWasmFunctionPointer =>
@@ -496,6 +512,13 @@ class _Builder extends WasmInstanceBuilder {
           );
         }
         final functionId = _References.getOrCreateId(functionToSave, mod);
+        if (name == 'grain_event_wait') {
+          // Answered natively on the worker in async mode (v1 1.4b).
+          api.setEventWaitFunctionId(
+            moduleId: mod.field0,
+            functionId: functionId,
+          );
+        }
         final func = mod.createFunction(
           functionPointer: _References.globalWasmFunctionPointer,
           functionId: functionId,
@@ -565,8 +588,42 @@ class _Instance extends WasmInstance {
   _WasmModule get module => builder.module;
 
   @override
+  int get nativeId => instance.field0;
+
+  @override
   void setEpochDeadlineTicks(int ticks) =>
       instance.setEpochDeadlineTicks(ticks: ticks);
+
+  @override
+  void refreshMemoryView() => instance.refreshMemoryView();
+
+  @override
+  Stream<HostCallEvent> enableHostCalls() => builder.mod.enableHostCalls();
+
+  @override
+  List<Object?> runHostFunctionRef(int functionId, List<Object?> args) =>
+      _References.executeFunctionRaw(functionId, args);
+
+  @override
+  Future<int> asyncAllocAndWrite({required List<int> data}) =>
+      builder.mod.asyncAllocAndWrite(data: data);
+
+  @override
+  Future<void> asyncDealloc({required int ptr, required int len}) =>
+      builder.mod.asyncDealloc(ptr: ptr, len: len);
+
+  @override
+  Future<String?> asyncTakeResult({required int handle}) =>
+      builder.mod.asyncTakeResult(handle: handle);
+
+  @override
+  Future<String?> asyncLastError() => builder.mod.asyncLastError();
+
+  @override
+  Future<List<WasmVal>> callFunctionByName({
+    required String name,
+    required List<WasmVal> args,
+  }) => builder.mod.callFunctionByName(name: name, args: args);
 
   @override
   late final Map<String, WasmExternal> exports;
@@ -823,7 +880,8 @@ class _SharedMemory extends WasmSharedMemory {
 class _WasmFunction extends WasmFunction {
   const _WasmFunction(
     super.inner,
-    this.func, {
+    this.func,
+    this.module, {
     required super.params,
     required super.results,
     super.name,
@@ -831,6 +889,40 @@ class _WasmFunction extends WasmFunction {
   });
 
   final WFunc func;
+
+  /// The module this function was exported from (needed for async calls).
+  final GrainWasmModuleId module;
+
+  /// Async variant: runs the guest call on the frb thread pool instead of
+  /// blocking the calling isolate (v1 stage 1.4b). Host imports are then
+  /// answered by a `HostCallEvent` service loop on the main isolate.
+  ///
+  /// Calls by export name: decoding a `RustOpaque<WFunc>` would run a Dart
+  /// callback on the pool thread, which the VM rejects with "Cannot invoke
+  /// native callback outside an isolate".
+  @override
+  Future<List<Object?>> callAsync([List<Object?>? args]) async {
+    final exportName = name;
+    if (exportName == null) {
+      throw StateError('callAsync requires a named export');
+    }
+    final type = module.getFunctionType(func: func);
+    final params = type.parameters;
+    int i = 0;
+    final mapped = args == null || args.isEmpty
+        ? const <WasmVal>[]
+        : args
+              .map((v) => _fromWasmValueRaw(params[i++], v, module))
+              .toList(growable: false);
+    final result = await module.callFunctionByName(
+      name: exportName,
+      args: mapped,
+    );
+    if (result.isEmpty) return const [];
+    return result
+        .map((r) => _References.dartValueFromWasm(r, module))
+        .toList(growable: false);
+  }
 }
 
 class _Global extends WasmGlobal {

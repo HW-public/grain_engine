@@ -4,6 +4,19 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:grain_engine/src/grain_wasm/grain_wasm.dart';
+import 'package:grain_engine/src/grain_wasm/src/rust/api.dart'
+    show submitHostResult, postEventResponse;
+import 'package:grain_engine/src/grain_wasm/src/rust/types.dart'
+    show
+        HostCallEvent,
+        WasmVal,
+        WasmVal_i32,
+        WasmVal_i64,
+        WasmVal_f32,
+        WasmVal_f64,
+        WasmVal_v128,
+        WasmVal_funcRef,
+        WasmVal_externRef;
 
 import 'capability/capability.dart';
 import 'capability/policy.dart';
@@ -117,6 +130,13 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
   final WasmModule module;
   final WasmInstance instance;
   final WasmMemory memory;
+
+  /// 是否已启用「guest 调用跑在 frb 线程池、宿主回调回主 isolate」的
+  /// 异步传输（v1 stage 1.4b）。为 false 时保持原来的同步路径。
+  bool _offMainIsolate = false;
+
+  /// 宿主回调事件的订阅（异步传输开启后非 null）。
+  StreamSubscription<void>? _hostCallSub;
 
   /// 元数据（custom section "grain.metadata" 优先，其次 metadata_json）。
   ///
@@ -235,6 +255,7 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
     GrainLogger? logger,
     Duration? httpConnectTimeout,
     Duration? httpReceiveTimeout,
+    bool offMainIsolate = false,
   }) async {
     if (perCallFuel != null && !consumeFuel) {
       throw ArgumentError('perCallFuel requires consumeFuel: true');
@@ -480,6 +501,9 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
       httpConnectTimeout: httpConnectTimeout,
       httpReceiveTimeout: httpReceiveTimeout,
     );
+    if (offMainIsolate) {
+      plugin._enableOffMainIsolate();
+    }
     for (final message in metadataWarnings) {
       plugin._record(2, 'metadata warning: $message');
     }
@@ -607,8 +631,60 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
       throw AbiError(name, 'no latest export', detail: 'plugin_fn latest?');
     }
     _refuel();
-    final handle = _guard('latest', () => (fn([page]).first as num).toInt());
+    final handle = await _invokeInt('latest', fn, [page]);
     return pump(handle, timeout: timeout);
+  }
+
+  /// 发起一次 guest 导出调用并取回 i32 handle。
+  ///
+  /// 异步传输开启时走 `callAsync`（frb 线程池），否则同步调用；两条路径都
+  /// 包在 [_guard] 里（熔断 + epoch deadline）。
+  Future<int> _invokeInt(
+    String what,
+    WasmFunction fn,
+    List<Object?> args,
+  ) async {
+    if (_offMainIsolate) {
+      final out = await _guardAsync(what, () => fn.callAsync(args));
+      return (out.first as num).toInt();
+    }
+    return _guard(what, () => (fn(args).first as num).toInt());
+  }
+
+  /// 发起一次无返回值的 guest 调用（如 dealloc）。
+  Future<void> _invokeVoid(
+    String what,
+    WasmFunction fn,
+    List<Object?> args,
+  ) async {
+    if (_offMainIsolate) {
+      await _guardAsync(what, () => fn.callAsync(args));
+      return;
+    }
+    _guard(what, () => fn(args));
+  }
+
+  /// 异步版 [_guard]：熔断、epoch deadline 与异常包装语义完全一致，只是
+  /// 调用体是 `Future`（guest 跑在 frb 线程池）。
+  ///
+  /// **不再**在此调 `setEpochDeadlineTicks`：异步期间 worker 线程持有实例
+  /// 锁，主 isolate 调它会阻塞。deadline 由 Rust 侧在 `call_guest` 进入时
+  /// 用 store 内保存的 `epoch_ticks` 刷新（与同步路径同一份策略）。
+  Future<R> _guardAsync<R>(String what, Future<R> Function() call) async {
+    _breaker.ensureCanCall();
+    try {
+      final result = await call();
+      _breaker.recordSuccess();
+      return result;
+    } catch (e) {
+      _record(3, 'guest trap on $what', error: e);
+      if (e is GrainException) {
+        if (e is SandboxError) _breaker.recordTrap();
+        rethrow;
+      }
+      _breaker.recordTrap();
+      throw SandboxError(name, 'guest trap: $what', detail: e.toString());
+    }
   }
 
   /// Calls guest [exportName] with one string argument and pumps until the
@@ -630,24 +706,53 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
       );
     }
     final bytes = utf8.encode(arg);
-    final ptr = (_functions['alloc']!([bytes.length + 1]).first as num).toInt();
-    if (ptr <= 0) {
-      // guest 堆耗尽（alloc 约定失败返回 0）：继续 setRange 会写到 wasm
-      // 内存偏移 0，静默破坏 guest 状态。
-      throw AbiError(
-        name,
-        'guest alloc failed (temporary buffer)',
-        detail: 'requested ${bytes.length + 1} bytes',
-      );
-    }
     int handle;
-    try {
-      memory.view.setRange(ptr, ptr + bytes.length, bytes);
-      memory.view[ptr + bytes.length] = 0;
-      _refuel();
-      handle = _guard(exportName, () => (fn([ptr]).first as num).toInt());
-    } finally {
-      _functions['dealloc']!([ptr, bytes.length + 1]);
+    if (_offMainIsolate) {
+      // Async: alloc + write happen in Rust on the worker thread so the main
+      // isolate never touches guest memory.
+      final ptr = await instance.asyncAllocAndWrite(data: bytes);
+      if (ptr <= 0) {
+        throw AbiError(
+          name,
+          'guest alloc failed (temporary buffer)',
+          detail: 'requested ${bytes.length + 1} bytes',
+        );
+      }
+      try {
+        // Epoch deadline is refreshed inside Rust's call_function_by_name
+        // (the worker holds the store lock; setting it here would deadlock).
+        final out = await _guardAsync(
+          exportName,
+          () => instance.callFunctionByName(
+            name: exportName,
+            args: [WasmVal.i32(ptr)],
+          ),
+        );
+        handle = _wasmValToDart(out.first) as int;
+      } finally {
+        await instance.asyncDealloc(ptr: ptr, len: bytes.length + 1);
+      }
+    } else {
+      final allocFn = _functions['alloc']!;
+      final ptr = await _invokeInt('alloc', allocFn, [bytes.length + 1]);
+      if (ptr <= 0) {
+        throw AbiError(
+          name,
+          'guest alloc failed (temporary buffer)',
+          detail: 'requested ${bytes.length + 1} bytes',
+        );
+      }
+      try {
+        memory.view.setRange(ptr, ptr + bytes.length, bytes);
+        memory.view[ptr + bytes.length] = 0;
+        _refuel();
+        handle = await _invokeInt(exportName, fn, [ptr]);
+      } finally {
+        await _invokeVoid('dealloc', _functions['dealloc']!, [
+          ptr,
+          bytes.length + 1,
+        ]);
+      }
     }
     return pump(handle, timeout: timeout);
   }
@@ -774,6 +879,13 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
     final result = _hostResults.valueOf(handle);
     if (result == null || result.isCompleted) return;
     result.complete(responseJson);
+    if (_offMainIsolate) {
+      postEventResponse(
+        moduleId: instance.nativeId,
+        handle: handle,
+        response: responseJson,
+      );
+    }
   }
 
   @override
@@ -815,6 +927,13 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
     _nextHostHandle = handle + 1;
     // 同步路径沿用旧语义：不检查上限（调用方立即消费，不占表）。
     _hostResults.register(handle, _HostResult()..complete(responseJson));
+    if (_offMainIsolate) {
+      postEventResponse(
+        moduleId: instance.nativeId,
+        handle: handle,
+        response: responseJson,
+      );
+    }
     return handle;
   }
 
@@ -839,8 +958,10 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
     }
   }
 
-  /// Raw export access for the fuel / panic verdicts.
-  WasmFunction? export(String name) => _functions[name];
+  /// Raw export access for the fuel / panic verdicts and test probes.
+  /// Falls back to a dynamic lookup for names outside the fixed ABI probe list.
+  WasmFunction? export(String name) =>
+      _functions[name] ?? instance.getFunction(name);
 
   bool _disposed = false;
 
@@ -851,6 +972,8 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    _hostCallSub?.cancel();
+    _hostCallSub = null;
     _http.close();
     _hostResults.clear();
     _releaseDocs();
@@ -859,8 +982,86 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
     circuitBreakers.remove(name);
   }
 
-  /// 契约 §3：dispose 必须关闭本实例打开过的全部 doc（防 Worker 侧 DOM 泄漏）。
-  /// 失败只记日志：dispose 不抛异常。
+  /// 开启「guest 调用跑在 frb 线程池」的异步传输（v1 stage 1.4b）。
+  ///
+  /// 建立后：`callLatest/search/detail/watch` 走向异步的
+  /// `callFunctionHandle`；guest 在 worker 线程上需要宿主能力时，经
+  /// [HostCallEvent] 回到主 isolate 执行，再 `submitHostResult` 回填。
+  void _enableOffMainIsolate() {
+    if (_offMainIsolate) return;
+    _offMainIsolate = true;
+    // 先刷新一次内存视图（instantiate 后即可用），失败不影响同步路径。
+    try {
+      instance.refreshMemoryView();
+    } catch (_) {
+      _offMainIsolate = false;
+      return;
+    }
+    _hostCallSub = instance
+        .enableHostCalls()
+        .asyncMap(_serveHostCall)
+        .listen(
+          (_) {},
+          onError: (Object e) => _record(3, 'host call stream error', error: e),
+        );
+  }
+
+  /// 主 isolate 侧服务循环：执行一个宿主回调并把结果回填给 worker 线程。
+  Future<void> _serveHostCall(HostCallEvent event) async {
+    final callId = event.callId;
+    // ignore: avoid_print
+    print('memPtr=${event.memoryPtr} memSize=${event.memorySize}');
+    List<WasmVal> results;
+    try {
+      final out = instance.runHostFunctionRef(
+        event.functionId,
+        _dartArgs(event),
+      );
+      results = _toWasmVals(out, event.numResults);
+    } catch (e) {
+      // 宿主回调异常在 guest 侧表现为一个 0 结果；记录用于排障。
+      _record(3, 'host callback failed', error: e);
+      // ignore: avoid_print
+      results = List<WasmVal>.filled(event.numResults, const WasmVal.i32(0));
+    }
+    submitHostResult(callId: callId, results: results);
+    // ignore: avoid_print
+  }
+
+  /// HostCallEvent.args 已由 Rust 侧从 WasmVal 转发而来；Dart 侧仍是同一
+  /// WasmVal 列表，直接转换成宿主函数需要的 Dart 值。
+  List<Object?> _dartArgs(HostCallEvent event) =>
+      event.args.map(_wasmValToDart).toList(growable: false);
+
+  Object? _wasmValToDart(WasmVal v) => switch (v) {
+    WasmVal_i32(:final field0) => field0,
+    WasmVal_i64(:final field0) => field0,
+    WasmVal_f32(:final field0) => field0,
+    WasmVal_f64(:final field0) => field0,
+    WasmVal_v128(:final field0) => field0,
+    WasmVal_funcRef(:final field0) => field0,
+    WasmVal_externRef(:final field0) => field0,
+  };
+
+  List<WasmVal> _toWasmVals(List<Object?> out, int expected) {
+    if (out.length != expected) {
+      _record(
+        3,
+        'host callback returned ${out.length} results, guest expects $expected',
+      );
+    }
+    return out
+        .map(
+          (o) => switch (o) {
+            final WasmVal v => v,
+            final int i => WasmVal.i32(i),
+            _ => const WasmVal.i32(0),
+          },
+        )
+        .toList(growable: false);
+  }
+
+  /// 契约 §3：dispose 必须关闭本实例打开过的全部 doc（防 Worker 侧 DOM 泄漏）。  /// 失败只记日志：dispose 不抛异常。
   void _releaseDocs() {
     if (_docIds.isEmpty) return;
     final ids = Set<int>.of(_docIds);

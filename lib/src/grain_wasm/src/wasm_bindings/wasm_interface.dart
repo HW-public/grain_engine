@@ -8,7 +8,14 @@ import 'package:grain_engine/src/grain_wasm/src/rust/config.dart'
     show EnvVariable, PreopenedDir, WasiConfigNative;
 import 'package:grain_engine/src/grain_wasm/src/rust/lib.dart' show U8Array16;
 import 'package:grain_engine/src/grain_wasm/src/rust/types.dart'
-    show ExternalType, GlobalTy, MemoryTy, TableTy, ValueTy;
+    show
+        ExternalType,
+        GlobalTy,
+        HostCallEvent,
+        MemoryTy,
+        TableTy,
+        ValueTy,
+        WasmVal;
 import 'package:grain_engine/src/grain_wasm/src/wasm_bindings/_wasm_interop_stub.dart'
     if (dart.library.io) '_wasm_interop_native.dart'
     if (dart.library.html) '_wasm_interop_web.dart'
@@ -237,9 +244,40 @@ abstract class WasmInstance {
   /// The module that was used to create this instance.
   WasmModule get module;
 
+  /// Native registry id (async host-call routing); -1 on other backends.
+  int get nativeId => -1;
+
   /// Sets how many further epoch ticks this instance may run before a wasm
   /// trap (v1 stage 1). No-op when epoch interruption is disabled.
   void setEpochDeadlineTicks(int ticks) {}
+
+  /// Publishes the guest linear-memory base pointer/size so async host
+  /// callbacks can read guest memory without taking the instance lock.
+  /// No-op on backends without an async host-call transport.
+  void refreshMemoryView() {}
+
+  /// Installs the async host-call transport (v1 stage 1.4b): the returned
+  /// stream delivers host imports that the guest needs answered while it runs
+  /// on a worker thread. Empty stream on backends without the transport.
+  Stream<HostCallEvent> enableHostCalls() => const Stream.empty();
+
+  /// Runs a registered host function by its reference-table id (used by the
+  /// async host-call service loop). Returns zero results by default.
+  List<Object?> runHostFunctionRef(int functionId, List<Object?> args) =>
+      const [];
+
+  /// Async-path helpers (v1 stage 1.4b): the guest runs on a worker thread that
+  /// holds the store lock, so the main isolate must not read guest memory
+  /// directly. These run inside the lock on the worker instead.
+  Future<int> asyncAllocAndWrite({required List<int> data}) async =>
+      throw UnsupportedError('asyncAllocAndWrite');
+  Future<void> asyncDealloc({required int ptr, required int len}) async {}
+  Future<String?> asyncTakeResult({required int handle}) async => null;
+  Future<String?> asyncLastError() async => null;
+  Future<List<WasmVal>> callFunctionByName({
+    required String name,
+    required List<WasmVal> args,
+  }) async => throw UnsupportedError('callFunctionByName');
 
   /// Returns the function with [name] if it exists.
   WasmFunction? getFunction(String name) => getExportTyped(name);
@@ -500,6 +538,13 @@ class WasmFunction extends WasmExternal {
 
   /// Invokes [inner] with the given [args]
   /// and casts the result to a [List] of Dart values.
+  /// Invokes [inner] with the given [args]
+  /// and casts the result to a [List] of Dart values.
+  ///
+  /// The async variant (v1 stage 1.4b) runs the guest on a worker thread so the
+  /// calling isolate is not blocked; backends without it fall back to [call].
+  Future<List<Object?>> callAsync([List<Object?>? args]) async => call(args);
+
   List<Object?> call([List<Object?>? args]) {
     if (_call != null) return _call(args);
 
