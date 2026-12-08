@@ -1,6 +1,7 @@
-# grain_engine v1 架构重设计（草案 · pending approval）
+# grain_engine v1 架构重设计
 
-> 状态：**待批准**。本文只做设计，不含任何代码改动。
+> 状态：**设计已批准并实施**（2026-12-08）。本文保留评审过程原文作为决策记录；
+> 与最终实现不一致处见 §5 的阶段注记。
 > 依据：`docs/abi.md`、`lib/src/host_runtime.dart`、`native/runtime/` 现状调研
 > + grain_video / grain_plugins 消费面调研 + 开源框架对照。
 
@@ -343,6 +344,20 @@ native/runtime-wasmi/     # wasi-common 2.0.2 + cap-std 0.26.1（armv7）
 
 ## 5. 实施阶段
 
+> **实施状态（2026-12-08）**：阶段 0 / 0.9 / 1 / 2 / 3 已实现并交付（发布说明见
+> `release-notes/v1.1.0.md`）；阶段 4 部分完成（4.3 已实现，4.4 已写入
+> `docs/abi.md`，4.5 不做）。
+> 各表保留设计原文；与最终实现不一致处按下表与各阶段下方的注记为准。
+
+| 阶段 | 状态 | 落点 |
+|---|---|---|
+| 0 止血 | 已交付 | — |
+| 0.9 transmute / 每实例锁 | 已交付 | `native/runtime/src/api.rs`（`REGISTRY` 按实例加锁） |
+| 1 中断与隔离 | 已交付 | epoch ticker、`ResourceLimiter`、1.4b 异步传输 |
+| 2 协议 v1 | 已交付 | `lib/src/protocol/`、`docs/abi.md` |
+| 3 能力层与权限 | 已交付 | `lib/src/capability/` |
+| 4 工程化 | 部分 | 4.3、4.4 已交付；4.5 不做 |
+
 ### 阶段 0：止血（**不独立发布**，只改不进入待重写区域的修补）
 
 > Critic M11：阶段 0 改的 `host_runtime.dart` 正是阶段 1（pump）和阶段 3（删硬编码）
@@ -378,6 +393,22 @@ native/runtime-wasmi/     # wasi-common 2.0.2 + cap-std 0.26.1（armv7）
 | 1.7 | `native/runtime/` 目录重组 | **拆三个 crate**（runtime-core / runtime-wasmtime / runtime-wasmi，§16.1）；`build_android.sh` 只切 target，删掉所有 `cp`；wasmi 路径单独配 fuel |
 | 1.8 | `native/runtime/src/api*.rs` | 接 `ResourceLimiter`：`memory_growing` 做增量配额；metadata 加 `maxMemoryBytes`（缺省 16 MiB）。wasmtime/wasmi 两后端 API 同名，共用一份实现（§11.2 修订 1） |
 
+**实施注记**：
+
+- **1.4b 的实现路径与原文不同**：最终没有走原稿的 `FunctionChannels` 提升路线，
+  而是 guest 调用跑在 frb 线程池，宿主调用经 `HostCallEvent` 流回到主 isolate、
+  用 `submit_host_result` 回填；`grain_event_wait` 由原生层在 worker 上直接应答。
+  worker 线程执行期间仍持有**本实例**的锁（按实例分锁，不再全局），
+  但主 isolate 全程不碰它，故原 §18.1 的跨线程死锁链条不存在。Dart 侧开关：
+  `instantiate(offMainIsolate: true)`（默认）。
+- **1.7 未按拆三 crate 落地**：wasmi 已决策不做（见 §19、`docs/engine-runtime.md`），
+  双后端依赖冲突的前提随之消失，仓库保持单 manifest + 单 `src/api.rs`，
+  用 `check_source_layout.sh` 防止旧后端副本混回。构建脚本已无 `cp`。
+- **1.8 已落地**：`ResourceLimiter`（`MemoryLimiter`）在
+  `native/runtime/src/api.rs`，默认 16 MiB（`config.rs` 的
+  `DEFAULT_MAX_MEMORY_BYTES`），metadata `maxMemoryBytes` 可覆盖（AC9 有
+  harness 用例）。
+
 ### 阶段 2：协议 v1（1 周）
 
 | 步骤 | 文件 | 说明 |
@@ -390,6 +421,11 @@ native/runtime-wasmi/     # wasi-common 2.0.2 + cap-std 0.26.1（armv7）
 | 2.5 | `pdk/rust/plugins/*`（2 个）、`grain_plugins/plugins/*`（3 个） | 共 5 个插件补 `abiVersion: 1` + `capabilities` + `permissions`（注意两仓库数量不同） |
 | 2.6 | `pdk/rust/crates/pdk/src/lib.rs:321-347` + `host_runtime.dart:435` | **新增** `last_error_for(handle)`（不是改 `last_error` 签名——那是破坏性变更）；`LAST_ERROR` 改 `HashMap<u32,i32>`；宿主优先新导出、回退旧（§16.6 A1） |
 
+**实施注记**：2.1–2.3、2.5（`pdk/rust` 两个插件）与 2.6 已落地。2.6 的两条 pump
+路径都支持（同步 `_errorPointer`、异步 `async_last_error`，后者在原生侧同样先试
+`last_error_for` 后回退 `last_error`，AC17 覆盖）。2.4（AS PDK）与
+`grain_plugins` 仓库的 3 个插件不在本仓库范围内，未随之更新。
+
 ### 阶段 3：能力层与权限（1 周）
 
 | 步骤 | 文件 | 说明 |
@@ -399,6 +435,11 @@ native/runtime-wasmi/     # wasi-common 2.0.2 + cap-std 0.26.1（armv7）
 | 3.3 | `lib/src/capability/policy.dart` | 三元组匹配（scheme/host/port）+ host 最左段通配锚定 + 私有网段拒绝 + 跨 host 重定向二次校验 |
 | 3.4 | `lib/src/host_runtime.dart` | 改为从注册表解析，删除硬编码数组 |
 | 3.5 | `grain_video/lib/extension/plugin_manager.dart:305` | 传入 `GrainHostPolicy`（过渡期 `compatV02()`） |
+
+**实施注记**：3.1–3.4 已落地（`CapabilityRegistry.standard()` 注册 6 个能力，
+`host_runtime.dart` 改为按模块实际 import 装配，`grain_event_wait` 仍由宿主硬编码）。
+3.5 在 grain_video 仓库，不在本次交付范围；`compatV02()` 也未按矩阵落地
+（见 `docs/abi.md`「实现勘误」）。
 
 ### 阶段 0.9：消除 transmute + 每实例锁（**阶段 1 之前必须完成**，§10.4 / §18.4）
 
@@ -417,6 +458,21 @@ native/runtime-wasmi/     # wasi-common 2.0.2 + cap-std 0.26.1（armv7）
 | 4.3 | `lib/src/runtime/instance.dart` | 单插件卸载、连续 trap 熔断（3 次后拒绝调用） |
 | 4.4 | `docs/abi.md` | 标注 v1 冻结与兼容承诺 |
 | 4.5 | `.github/workflows` | 增加 native 构建矩阵（wasmtime/wasmi 双后端） |
+
+**实施注记**：
+
+- **4.3 已实现**，落点不是计划里的 `lib/src/runtime/instance.dart`（该文件不存在），
+  而是 `lib/src/lifecycle.dart` 的 `PluginCircuitBreaker` /
+  `PluginCircuitBreakerRegistry`（默认连续 3 次 trap 后 `CircuitOpenError`，
+  同名插件共享状态，既有根包单测 `test/lifecycle_test.dart`）。单插件卸载仍在
+  `host_runtime.dart` 的 `dispose()`。
+- **4.4 已实现**：`docs/abi.md` 顶部与「ABI v1」节写明冻结范围与兼容承诺。
+- **4.5 未做**：wasmi 已决策不做（§19、`docs/engine-runtime.md`），构建矩阵只剩
+  wasmtime 单后端，故按原计划（双后端矩阵）没有可建的对象。`.github/workflows`
+  已有 `rust.yaml`（`check_source_layout.sh` / fmt / clippy / cargo test）与
+  `dart.yaml`（两套测试），`release.yml` 另有「已提交 dll/.so 是否落后于
+  `native/runtime` 源码」的校验；缺的是**跨平台原生重编**（Android / Windows
+  产物仍靠本地 `build_android.sh` 与 `cargo build` 后提交）。
 
 ---
 
@@ -709,8 +765,8 @@ D 说「缺 capabilities 拒绝装载」、R4 说「last_error 改带 handle 签
 
 | 项 | 设定值 | 依据 |
 |---|---|---|
-| 中断主控 | **无可用机制** | wasmi 无 epoch；fuel 在 cdylib 下耗尽会 **abort 进程**（§19.2） |
-| v1 策略 | **不做中断限制** | 只在插件可信时装载；文档明示「跑飞会崩溃」。待 §19.5 的 S1-b 结论决定是否可行 |
+| 中断主控 | **无可用机制** | wasmi 无 epoch（fuel 曾被认为会 abort 进程，该判定后于 2026-12-07 被 vendored 补丁推翻；wasmi 后端已决策不做） |
+| v1 策略 | **不做中断限制** | 只在插件可信时装载；文档明示「跑飞会崩溃」。该后端最终未实施（§19 / `docs/engine-runtime.md`） |
 
 #### C. 与消费方对齐
 
@@ -821,11 +877,17 @@ worker 永远等不到回填 → 调用挂起 → pump 超时 → 但 worker 线
 
 ### 15.5 wasmi 的 fuel 折算 —— 已作废
 
+> **实施结论（2026-12-08）**：wasmi 后端最终**决策不做**，armv7 不随 v1 发布，
+> 该分支不再需要任何折算或中断机制评估。
+
 原写「4e9 ≈ 40s」的假设是 1e8 fuel/s，无依据（wasmtime JIT 外推）。
 
 **§19 实测后这条彻底作废**：fuel 耗尽在 cdylib 下会 **abort 进程**，
 所以 wasmi 上根本不能把 fuel 当作「熔断」手段。折算多少秒已无意义。
 `§12.4 B` 已改为「v1 对 armv7 不做中断限制」。
+
+> **后记（2026-12-07/08）**：上述 abort 判定被 vendored `C-unwind` 补丁推翻
+> ——fuel 与 epoch trap 现在都可捕获。wasmi 分支结论不受影响：已决策不做。
 
 ---
 
@@ -1012,11 +1074,16 @@ Architect 的 REJECT **优先级高于** Critic 的 REVISE —— 前者说「�
 
 **这三个 spike 的结论会决定 v1 的设计，应该在第三轮评审前完成。**
 
+> **实施结果**：S1（异步通道桥）已由 1.4b 的 `HostCallEvent` 传输取代并验证；
+> S3（epoch 在统一入口设置）已落地；S2（拆三 crate）**随 wasmi 决策不做而取消**
+> —— 双后端依赖冲突的前提消失，仓库保持单 manifest + 单 `src/api.rs`。
+
 ### 17.5 当前状态
 
-- 计划文件：`docs/design/engine-v1-redesign.md`（956 行）
-- 状态：**pending approval**，但**不建议直接执行** —— 需先完成 §17.4 的三个 spike
-- 未提交任何代码改动
+- 计划文件：`docs/design/engine-v1-redesign.md`
+- 状态：**已批准并实施**（2026-12-08）；S1 / S3 已完成，S2 取消（见上）；
+  实测结论见 §19/§20 与 `docs/architecture.md` §7（M0 Spike 与参数）。
+- 阶段完成情况见 §5 开头的状态表。
 
 ---
 
@@ -1115,7 +1182,7 @@ pub fn worker_execution(&self, worker_index: u32, results: Vec<WasmVal>) -> Resu
 | 后端 | 异步执行（不阻塞 isolate） | 中断机制 |
 |---|---|---|
 | wasmtime | ✅ v1 实现 | epoch（15s） |
-| wasmi（armv7） | ❌ **v1 不做**，保持同步 | **无**（fuel 会崩进程，见 §19） |
+| wasmi（armv7） | **不做**，保持同步 | **无**（该后端最终决策不做，见 `docs/engine-runtime.md`） |
 
 **代价**：armv7 用户仍会遇到「插件跑飞时界面卡顿」。这是**已知且明示**的降级，
 不是遗漏。若必须支持，需单列「wasmi 通道移植」任务（工作量约 1 周）。
@@ -1165,9 +1232,17 @@ pub fn worker_execution(&self, worker_index: u32, results: Vec<WasmVal>) -> Resu
 
 ---
 
-## 19. S1 Spike 实测结果：**fuel 不可用，会崩进程**（推翻 §12.4 与决策 B 的 wasmi 分支）
+## 19. S1 Spike 实测结果：fuel 会 abort 进程（原始判定）
 
 > 2026-12-05 在 `example/harness` 用 `flutter test` 实测。这是计划里**最重要的一次否决**。
+>
+> **本节结论已被推翻（2026-12-07）**：abort 的根因是 wasmtime 14 在 Windows 上的
+> `extern "C"` libcall 帧（SEH 展开穿越 nounwind 帧），不是 `crate-type` 强制的
+> panic=abort。仓库内置的 `native/runtime/vendor/wasmtime-runtime` 把该帧改为
+> `extern "C-unwind"` 后，fuel 耗尽与 epoch 到期都是可捕获的 trap
+> （`fuel_spike_test.dart` 的 VERDICT 用例改为断言 catchable trap 并通过）。
+> 下文保留原始记录以说明决策路径；「fuel 只当成本上限、不当超时」的结论不变。
+> 当前行为以 `docs/plugin-development.md` 的「结论修正」为准。
 
 ### 19.1 实测矩阵
 
@@ -1262,6 +1337,10 @@ Rust 对 `cdylib`/`staticlib` **强制 panic=abort**（不允许 unwind 穿过 C
 invocation**，无法绑定「本次调用的回复通道」。**时序上不可实现。**
 
 ### 20.2 更小的修法：per-invocation 上下文（采纳，替换 1.4a~1.4d）
+
+> **实施偏差（2026-12-08）**：最终实现保留了「per-invocation 标识」的思路，但传输
+> 不是 `Sender`/`recv_timeout` 上下文，而是 `HostCallEvent` 流 + `submit_host_result`
+> 回填（`native/runtime/src/api.rs`）；结论不变：回填路径不碰实例注册表。
 
 ```rust
 // api.rs:54-61 StoreState 增加字段

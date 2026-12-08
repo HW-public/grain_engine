@@ -40,10 +40,12 @@ substrate — see [docs/architecture.md](docs/architecture.md).
   kill-able worker isolate), `maccms:*` and `hls.variants` standard library
 - **Fault isolation** — a panicking plugin traps alone; other instances in the
   same process keep running
-- **Fuel budget, with a warning** — opt-in instruction budget. **Fuel exhaustion
-  aborts the process** on the desktop build (verified: `panic in a function that
-  cannot unwind` → exit 127), so fuel is a cost cap for trusted plugins, **never
-  a timeout mechanism** — see [docs/open-issues.md](docs/open-issues.md) #17 and
+- **Fuel budget, with a warning** — opt-in instruction budget. Fuel exhaustion is
+  a catchable trap on the desktop build (the earlier "aborts the process /
+  exit 127" reading was a wasmtime 14 `extern "C"` frame bug, fixed by the
+  vendored `C-unwind` patch), but fuel counts instructions, not time, so it stays
+  a cost cap for trusted plugins and **never a timeout mechanism** — see
+  [docs/plugin-development.md](docs/plugin-development.md) and
   `docs/design/engine-v1-redesign.md` §19
 - **Bounded parsing** — 2 MB per document, 8 concurrent docs, 5 s hard timeout
   enforced by killing the worker isolate (the only way to interrupt a
@@ -164,9 +166,9 @@ WASM_DIR=../../pdk/rust/target/wasm32-unknown-unknown/release flutter run -d win
 │  │  · stdlib: maccms.* · hls.variants                 │   │
 │  │  · limits: 2 MB/doc · 8 docs · 5 s kill-isolate    │   │
 │  └───────────────────────┬───────────────────────────┘   │
-├────────── ABI v0.2 (authoritative: docs/abi.md) ─────────┤
+├──── ABI v1 core protocol (authoritative: docs/abi.md) ───┤
 │   plugin.wasm (any language, grain.metadata)             │
-│   · may only import "grain": 9 whitelisted caps          │
+│   · may only import "grain": 9 caps + event_wait         │
 │   · async fns compiled to state machines by PDK          │
 └──────────────────────────────────────────────────────────┘
 ```
@@ -183,7 +185,7 @@ near-native. The rule path exists because most sites don't need code at all.
 |---|---------|--------|
 | 1 | Real-source fetch | latest 969ms / 20 items (JS-engine baseline 491ms/17, same class) |
 | 2 | Async bridge | search 436ms, exact hit; async host results via event_wait direct write |
-| 3 | Fuel verdict (2026-12-07) | `spin()` + fuel 100000 → `panic in a function that cannot unwind` → **process aborts, exit 127**. Same under `flutter test` and plain `dart run`, so it is the cdylib's forced panic=abort. **Fuel is a cost cap, never a timeout** |
+| 3 | Fuel verdict (2026-12-07, corrected) | `spin()` + fuel 100000 → catchable `wasm trap: all fuel consumed`; the host process stays alive and a fresh instance runs. The earlier abort/exit 127 reading was a wasmtime 14 `extern "C"` frame bug, fixed by the vendored `C-unwind` patch. **Fuel is a cost cap, never a timeout** |
 | 4 | Panic isolation | `panic()` (wasm `unreachable`) caught as a typed error; new instance loads normally in-process |
 | 5 | Memory curve | ~2.3MB per plugin (20 instances: 118.6MB RSS) |
 | 6 | Complex validation | Bilibili WBI signing (nav → key derivation → MD5) end-to-end, 176ms/20 items |
@@ -228,22 +230,25 @@ example/        harness (tests) + spikes (network probes, not run in CI)
 
 ## Roadmap
 
-- [ ] v1 L0 hardening: epoch-based timeouts, guest calls off the Dart main
+- [x] v1 L0 hardening: epoch-based timeouts, guest calls off the Dart main
       isolate, per-instance locks, capability registry — see
       [docs/design/engine-v1-redesign.md](docs/design/engine-v1-redesign.md)
-- [ ] Rules: hot reload, wildcard `permissions.net`, `episodes` first-line filter
+- [x] Rules: wildcard `permissions.net`, `episodes` first-line filter,
+      `RuleSource.reload()` (manual reload from the path passed to `load`)
+- [ ] Rules: automatic hot reload (filesystem watcher)
 - [ ] Rule distribution: `kind: "rule"` entries in the plugin manifest
-- [ ] Expose `doc.*` and the stdlib to WASM plugins through the capability registry
+- [x] Expose `doc.*` to WASM plugins through the capability registry
+- [ ] Expose the rule stdlib (`maccms.*`, `hls.variants`) to WASM plugins
 - [ ] PDKs: AssemblyScript (TS syntax) · Go/TinyGo
 - [ ] Host capabilities: WebView escape hatch (CAPTCHA/browser-fingerprint
       scenarios), WebSocket
-- [ ] `grain_now()` clock import (saves an HTTP Date round-trip)
+- [x] `grain_now()` clock import (saves an HTTP Date round-trip)
 - [ ] Hot plugin updates and source-signature verification
 - [ ] pub.dev release
 
 ## Protocol & license
 
-- ABI version: v0.2 (see [docs/abi.md](docs/abi.md); may change before v1)
+- ABI version: v1 core protocol frozen (see [docs/abi.md](docs/abi.md))
 - This repository: MIT (© 2026 HW)
 - Runtime dependencies: 内嵌的 WASM 运行时 (MIT) →
   [wasmtime](https://wasmtime.dev/) (Apache-2.0) — both mature open-source projects

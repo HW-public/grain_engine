@@ -265,6 +265,10 @@ Worker 内跑 len=60（正常会跑不可估量时间），200 ms 定时器后 `
 
 ### S5 — fuel 耗尽的进程级行为（`s5_fuel_abort.dart` / `fuel_spike_test.dart`）
 
-复验 v1 计划 §19：`spin()` + fuel 100000 → Rust `panic in a function that cannot
-unwind` → **abort，exit 127**；`flutter test` 与 `dart run` 一致。证明 fuel 不能当
-超时兜底（详见 `docs/design/engine-v1-redesign.md` §19.5）。
+**结论修正（2026-12-07）**：`spin()` + fuel 100000 是**可捕获的 trap**
+（`wasm trap: all fuel consumed`），宿主进程存活、可继续装载新实例；`flutter test`
+（`fuel_spike_test.dart`）实测 3/3 通过。早前「abort / exit 127」的判定根因是
+wasmtime 14 在 Windows 上的 `extern "C"` libcall 帧（SEH 展开穿越 nounwind 帧），
+由仓库内置的 `native/runtime/vendor/wasmtime-runtime`（`extern "C-unwind"`）修复。
+fuel 仍只作**指令预算**、不作超时（详见 `docs/plugin-development.md`「结论修正」与
+`docs/design/engine-v1-redesign.md` §19 顶部注记）。
