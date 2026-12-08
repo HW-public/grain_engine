@@ -1475,25 +1475,44 @@ impl GrainWasmModuleId {
                 let handle = mapped.first().and_then(|v| v.as_i32()).unwrap_or(0);
                 let buf_ptr = mapped.get(1).and_then(|v| v.as_i32()).unwrap_or(0);
                 let buf_cap = mapped.get(2).and_then(|v| v.as_i32()).unwrap_or(0);
-                let response = EVENT_RESPONSES
+                // `EVENT_RESPONSES` 只存**已完成**的响应（宿主完成后才
+                // `post_event_response` 插入），所以：
+                //   None  = 宿主尚未完成 → 返回 0（pending），guest 下轮再试；
+                //   Some  = 已完成 → 判容量。
+                // 关键：容量不够时返回 -1 但**不能删**——PDK/dushe3 约定收到
+                // -1 就翻倍缓冲重试（64 KiB 起）。旧代码先 remove 再判容量，
+                // 返回 -1 时响应已丢，guest 重试拿到 None→0（伪装成 pending），
+                // pump 又查不到在途宿主工作，于是所有 >64 KiB 的响应在
+                // off-main 路径上永远挂到超时。只有真正投递成功才删。
+                // 这与 Dart 同步路径 `_eventWait` 的语义一致。
+                let map = EVENT_RESPONSES
                     .read()
                     .unwrap_or_else(|e| e.into_inner())
                     .get(&active.module_id)
-                    .and_then(|m| m.lock().unwrap_or_else(|e| e.into_inner()).remove(&handle));
-                let written = match response {
+                    .cloned();
+                let written = match map {
                     None => 0,
-                    Some(text) => {
-                        let bytes = text.as_bytes();
-                        if bytes.len() > buf_cap.max(0) as usize {
-                            -1
-                        } else {
-                            if let Some(memory) = caller.get_export("memory") {
-                                if let Some(memory) = memory.into_memory() {
-                                    let _ =
-                                        memory.write(&mut caller, buf_ptr.max(0) as usize, bytes);
+                    Some(responses) => {
+                        let mut guard = responses.lock().unwrap_or_else(|e| e.into_inner());
+                        match guard.get(&handle) {
+                            None => 0,
+                            Some(text) if text.len() > buf_cap.max(0) as usize => -1,
+                            Some(text) => {
+                                let bytes = text.as_bytes();
+                                let len = bytes.len();
+                                if let Some(memory) = caller.get_export("memory") {
+                                    if let Some(memory) = memory.into_memory() {
+                                        let _ = memory.write(
+                                            &mut caller,
+                                            buf_ptr.max(0) as usize,
+                                            bytes,
+                                        );
+                                    }
                                 }
+                                // 只有真正投递成功才移除。
+                                guard.remove(&handle);
+                                len as i32
                             }
-                            bytes.len() as i32
                         }
                     }
                 };
