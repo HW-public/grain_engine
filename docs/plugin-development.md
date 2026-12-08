@@ -98,6 +98,10 @@ plugin.dispose();
 资源控制：
 - `GrainPlugin.instantiate(path, consumeFuel: true, fuelAmount: 100000)`
   给插件加 fuel 上限（指令预算）。
+- `perCallFuel: N`（需 `consumeFuel: true`）是**每次调用**的预算：宿主在每次
+  `latest`/`search`/`detail`/`watch` 进入 guest 前补足 N（同步与异步传输两条
+  路径都一样）。需要单次跑重计算的插件（签名、PoW 一类）靠它声明自己的算力
+  需求，不必让宿主为所有插件统一调高预算。
 - `GrainPlugin.instantiate(path, epochInterruption: true, epochTickMillis: 100)`
   按**时间**中断（wasmtime 后端）：引擎每 `epochTickMillis` 递增 epoch，
   guest 调用超过预算即被 trap。用 `plugin.setGuestCallBudget(Duration(...))`

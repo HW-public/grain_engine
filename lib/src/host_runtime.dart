@@ -713,6 +713,10 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
       // Async: alloc + write happen in Rust on the worker thread so the main
       // isolate never touches guest memory.
       final ptr = await instance.asyncAllocAndWrite(data: bytes);
+      // No worker call is in flight at this point, so taking the instance lock
+      // for the refuel cannot deadlock. Without it a metered plugin gets one
+      // call's budget for its whole lifetime and traps on the second call.
+      _refuel();
       if (ptr <= 0) {
         throw AbiError(
           name,
