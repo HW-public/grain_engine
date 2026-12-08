@@ -79,6 +79,10 @@ import 'source_provider.dart';
 /// `grain_event_wait` 是异步桥本体、不属于任何能力，仍由本类硬编码；
 /// HTTP 权限经 [GrainHostPolicy] 与 [allowedHosts] 求交。
 class GrainPlugin implements SourceProvider, CapabilityHost {
+  /// 同名插件共享熔断状态：重载插件后仍连续计数（v1 阶段 4.3 / AC13）。
+  static final PluginCircuitBreakerRegistry circuitBreakers =
+      PluginCircuitBreakerRegistry();
+
   GrainPlugin._({
     required this.name,
     required this.module,
@@ -92,11 +96,20 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
     required this.allowedHosts,
     required GrainHostPolicy? policy,
     required this.logger,
-  }) : _functions = functions {
+    required PluginCircuitBreaker breaker,
+    this.httpConnectTimeout,
+    this.httpReceiveTimeout,
+  }) : _functions = functions,
+       _breaker = breaker {
     // 只有 v1 插件（声明了 abiVersion）或调用方显式启用时才注入策略；
     // v0.2 插件未声明 permissions，注入空策略会按「默认拒绝」把它的
     // HTTP 全部掐死（compatV02 语义：无权限声明 = 继承宿主策略）。
-    _http = GrainHttpClient(allowedHosts: allowedHosts, policy: policy);
+    _http = GrainHttpClient(
+      allowedHosts: allowedHosts,
+      policy: policy,
+      connectTimeout: httpConnectTimeout,
+      receiveTimeout: httpReceiveTimeout,
+    );
   }
 
   @override
@@ -117,6 +130,13 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
   final GrainPluginMetadata? parsedMetadata;
 
   final Map<String, WasmFunction> _functions;
+
+  /// 本插件的连续 trap 熔断器（来自 [circuitBreakers]）。
+  final PluginCircuitBreaker _breaker;
+
+  /// HTTP 连接/接收超时覆盖（null = 客户端默认 15s/30s）。
+  final Duration? httpConnectTimeout;
+  final Duration? httpReceiveTimeout;
 
   late final GrainHttpClient _http;
 
@@ -197,6 +217,8 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
   ///   什么实现，guest 日志与宿主侧事件都会先进每插件日志环 [logs]。
   /// - [allowPrivateNetwork]：显式放行私有网段（默认拒绝）。插件 metadata
   ///   里声明私有 host 也**不会**自动放行（AC10）。
+  /// - [httpConnectTimeout]/[httpReceiveTimeout]：覆盖 HTTP 客户端默认的
+  ///   15s/30s 超时（阶段 0.4）；null 保持默认。
   /// - [enforceMetadata]：对未声明 abiVersion 的 v0.2 插件也强制 metadata
   ///   校验与权限策略（默认只在 `abiVersion >= 1` 时生效）。
   static Future<GrainPlugin> instantiate(
@@ -211,6 +233,8 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
     Set<String>? allowedHosts,
     bool enforceMetadata = false,
     GrainLogger? logger,
+    Duration? httpConnectTimeout,
+    Duration? httpReceiveTimeout,
   }) async {
     if (perCallFuel != null && !consumeFuel) {
       throw ArgumentError('perCallFuel requires consumeFuel: true');
@@ -452,6 +476,9 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
       allowedHosts: allowedHosts,
       policy: policy,
       logger: logger ?? DefaultGrainLogger(),
+      breaker: circuitBreakers.breakerFor(name),
+      httpConnectTimeout: httpConnectTimeout,
+      httpReceiveTimeout: httpReceiveTimeout,
     );
     for (final message in metadataWarnings) {
       plugin._record(2, 'metadata warning: $message');
@@ -539,6 +566,7 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
   /// （含 take_result / free_result / metadata_json）都必须经过它，否则启用
   /// epoch 后默认 deadline=0 会立即 trap。
   R _guard<R>(String what, R Function() call) {
+    _breaker.ensureCanCall();
     final ticks = _epochTicksPerCall;
     if (ticks != null) {
       try {
@@ -548,10 +576,18 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
       }
     }
     try {
-      return call();
+      final result = call();
+      _breaker.recordSuccess();
+      return result;
     } catch (e) {
       _record(3, 'guest trap on $what', error: e);
-      if (e is GrainException) rethrow;
+      if (e is GrainException) {
+        // 只有真正的 guest trap（含 epoch/fuel）计熔断；业务错误
+        // （AbiError/PluginException/CircuitOpenError 等）不计也不清零。
+        if (e is SandboxError) _breaker.recordTrap();
+        rethrow;
+      }
+      _breaker.recordTrap();
       throw SandboxError(name, 'guest trap: $what', detail: e.toString());
     }
   }
@@ -819,6 +855,8 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
     _hostResults.clear();
     _releaseDocs();
     instance.dispose();
+    // 卸载即丢弃熔断状态：下次装载同名插件从头计数（阶段 4.3）。
+    circuitBreakers.remove(name);
   }
 
   /// 契约 §3：dispose 必须关闭本实例打开过的全部 doc（防 Worker 侧 DOM 泄漏）。

@@ -155,6 +155,8 @@ class GrainHttpClient {
     Iterable<AllowedOrigin>? allowedOrigins,
     GrainHostPolicy? policy,
     int maxRedirects = 5,
+    Duration? connectTimeout,
+    Duration? receiveTimeout,
   }) : _allowed = (allowedHosts == null && allowedOrigins == null)
            ? null
            : [...?allowedHosts?.map(AllowedOrigin.host), ...?allowedOrigins],
@@ -162,8 +164,8 @@ class GrainHttpClient {
        _maxRedirects = maxRedirects,
        _dio = Dio(
          BaseOptions(
-           connectTimeout: const Duration(seconds: 15),
-           receiveTimeout: const Duration(seconds: 30),
+           connectTimeout: connectTimeout ?? const Duration(seconds: 15),
+           receiveTimeout: receiveTimeout ?? const Duration(seconds: 30),
            responseType: ResponseType.bytes,
            followRedirects: false,
            validateStatus: (status) =>
