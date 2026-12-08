@@ -17,6 +17,8 @@ import 'package:grain_engine/src/protocol/metadata.dart';
 
 import 'ac_fixture.dart';
 
+import 'native_guard.dart';
+
 void main() {
   group('AC4 protocol layer (runs now)', () {
     test('GrainPluginMetadata.parse rejects abiVersion 2', () {
@@ -44,7 +46,7 @@ void main() {
     });
   });
 
-  group('AC4 plugin layer', () {
+  group('AC4 plugin layer', skip: nativeSkipReason, () {
     test('instantiate rejects an abiVersion 2 plugin with AbiError', () async {
       final file = writeAcProbeWasm(
         name: 'abi_v2.wasm',

@@ -19,6 +19,8 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:grain_engine/grain_engine.dart';
 
+import 'native_guard.dart';
+
 final _wasmPath = File(
   '${Directory.current.path}/../../pdk/rust/target/wasm32-unknown-unknown/'
   'release/panic_test.wasm',
@@ -54,28 +56,33 @@ void main() {
   // "aborts the process" verdict was the wasmtime 14 `extern "C"` libcall bug
   // on Windows (SEH unwind crossing a nounwind frame), fixed by declaring the
   // libcall frame `extern "C-unwind"` in vendor/wasmtime-runtime.
-  test('VERDICT: spin() + fuel exhaustion is a catchable trap', () async {
-    final plugin = await GrainPlugin.instantiate(
-      _wasmPath,
-      consumeFuel: true,
-      fuelAmount: 100000,
-    );
-    addTearDown(plugin.dispose);
-    final spin = plugin.export('spin');
-    expect(spin, isNotNull);
-    final sw = Stopwatch()..start();
-    Object? caught;
-    try {
-      spin!([...const <Object?>[]]);
-    } catch (e) {
-      caught = e;
-    }
-    sw.stop();
-    expect(caught, isNotNull, reason: 'fuel exhaustion must trap');
-    expect(sw.elapsed.inSeconds, lessThan(10));
-    // Process is alive: a fresh instance works.
-    final fresh = await GrainPlugin.instantiate(_wasmPath);
-    expect(fresh.export('add')!([40, 2]).first, 42);
-    fresh.dispose();
-  }, timeout: const Timeout(Duration(seconds: 60)));
+  test(
+    'VERDICT: spin() + fuel exhaustion is a catchable trap',
+    () async {
+      final plugin = await GrainPlugin.instantiate(
+        _wasmPath,
+        consumeFuel: true,
+        fuelAmount: 100000,
+      );
+      addTearDown(plugin.dispose);
+      final spin = plugin.export('spin');
+      expect(spin, isNotNull);
+      final sw = Stopwatch()..start();
+      Object? caught;
+      try {
+        spin!([...const <Object?>[]]);
+      } catch (e) {
+        caught = e;
+      }
+      sw.stop();
+      expect(caught, isNotNull, reason: 'fuel exhaustion must trap');
+      expect(sw.elapsed.inSeconds, lessThan(10));
+      // Process is alive: a fresh instance works.
+      final fresh = await GrainPlugin.instantiate(_wasmPath);
+      expect(fresh.export('add')!([40, 2]).first, 42);
+      fresh.dispose();
+    },
+    timeout: const Timeout(Duration(seconds: 60)),
+    skip: nativeSkipReason,
+  );
 }

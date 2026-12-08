@@ -13,6 +13,8 @@ import 'package:grain_engine/src/grain_wasm/src/rust/api.dart' as api;
 import 'package:grain_engine/src/native_bootstrap.dart'
     show ensureBundledGrainWasmNative;
 
+import 'native_guard.dart';
+
 const _wat = r'''
 (module
   (memory (export "memory") 1)
@@ -43,24 +45,29 @@ const _wat = r'''
 ''';
 
 void main() {
-  test('AC17: pump reports the error belonging to the polled handle', () async {
-    await ensureBundledGrainWasmNative();
-    final bytes = await api.parseWatFormat(wat: _wat);
-    final file = File('${Directory.systemTemp.path}/grain_ac17_$pid.wasm')
-      ..writeAsBytesSync(bytes);
-    GrainPlugin? plugin;
-    try {
-      plugin = await GrainPlugin.instantiate(file.path);
+  test(
+    'AC17: pump reports the error belonging to the polled handle',
+    () async {
+      await ensureBundledGrainWasmNative();
+      final bytes = await api.parseWatFormat(wat: _wat);
+      final file = File('${Directory.systemTemp.path}/grain_ac17_$pid.wasm')
+        ..writeAsBytesSync(bytes);
+      GrainPlugin? plugin;
+      try {
+        plugin = await GrainPlugin.instantiate(file.path);
 
-      final first = await _errorFor(plugin, 1);
-      final second = await _errorFor(plugin, 2);
-      expect(first?.message, contains('task one failed'));
-      expect(second?.message, contains('task two failed'));
-    } finally {
-      plugin?.dispose();
-      file.deleteSync();
-    }
-  }, timeout: const Timeout(Duration(seconds: 60)));
+        final first = await _errorFor(plugin, 1);
+        final second = await _errorFor(plugin, 2);
+        expect(first?.message, contains('task one failed'));
+        expect(second?.message, contains('task two failed'));
+      } finally {
+        plugin?.dispose();
+        file.deleteSync();
+      }
+    },
+    timeout: const Timeout(Duration(seconds: 60)),
+    skip: nativeSkipReason,
+  );
 }
 
 /// `take_result` never resolves, so the pump goes straight to the error slot.

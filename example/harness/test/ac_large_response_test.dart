@@ -18,6 +18,8 @@ import 'package:grain_engine/src/grain_wasm/src/rust/api.dart' as api;
 import 'package:grain_engine/src/native_bootstrap.dart'
     show ensureBundledGrainWasmNative;
 
+import 'native_guard.dart';
+
 // 内存 40 页 = 2.5 MiB。结果缓冲在 8192，请求 JSON 在 256，alloc 返回 512。
 // take_result 在单个 poll 内循环 event_wait：n>0 写入并返回；n==-1 翻倍后重试；
 // n==0 pending；其它（-2…）写 abi 信封返回。这与 PDK 的翻倍语义一致。
@@ -135,11 +137,16 @@ void main() {
     ('/kb250', 250 * 1024),
     ('/kb1024', 1024 * 1024),
   ]) {
-    test('off-main delivers a $size-byte body intact', () async {
-      final raw = await fetch(path);
-      final env = jsonDecode(raw) as Map;
-      expect(env['status'], 200);
-      expect((env['body'] as String).length, size);
-    }, timeout: const Timeout(Duration(seconds: 60)));
+    test(
+      'off-main delivers a $size-byte body intact',
+      () async {
+        final raw = await fetch(path);
+        final env = jsonDecode(raw) as Map;
+        expect(env['status'], 200);
+        expect((env['body'] as String).length, size);
+      },
+      timeout: const Timeout(Duration(seconds: 60)),
+      skip: nativeSkipReason,
+    );
   }
 }

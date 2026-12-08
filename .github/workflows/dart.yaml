@@ -35,7 +35,12 @@ jobs:
       - name: Test root package
         run: flutter test test/
 
-      - name: Test doc worker
+      - name: Test harness (pure-Dart runs; wasm tests skip without native lib)
+        # 全部 harness 测试。真 wasm 测试经 grain_wasm 的 frb 绑定装载模块，
+        # 需要原生库——仓库只带 Windows DLL 与 Android .so，Linux runner 没有，
+        # 故这些测试用 native_guard.dart 的平台守卫在 Linux 上 skip（而非 fail）。
+        # 纯 Dart 测试（doc_worker/response_decoder/http_session/maccms/rule…）
+        # 照常执行。
         run: flutter test test/
         working-directory: example/harness
 

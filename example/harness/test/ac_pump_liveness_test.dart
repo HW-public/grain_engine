@@ -26,6 +26,8 @@ import 'package:grain_engine/src/grain_wasm/src/rust/api.dart' as api;
 import 'package:grain_engine/src/native_bootstrap.dart'
     show ensureBundledGrainWasmNative;
 
+import 'native_guard.dart';
+
 const _guarded = 'no host work registered';
 
 /// `search` returns pending; the FIRST `take_result` poll issues the HTTP
@@ -131,6 +133,7 @@ void main() {
       expect((jsonDecode(raw) as Map)['status'], 200);
     },
     timeout: const Timeout(Duration(seconds: 60)),
+    skip: nativeSkipReason,
   );
 
   test(
@@ -155,5 +158,6 @@ void main() {
       );
     },
     timeout: const Timeout(Duration(seconds: 30)),
+    skip: nativeSkipReason,
   );
 }

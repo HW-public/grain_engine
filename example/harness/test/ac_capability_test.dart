@@ -17,6 +17,8 @@ import 'package:grain_engine/src/native_bootstrap.dart';
 import 'ac_echo_host.dart';
 import 'ac_fixture.dart';
 
+import 'native_guard.dart';
+
 /// A brand-new capability; nothing in `host_runtime.dart` mentions it.
 class _PluginNameCapability extends GrainCapability {
   const _PluginNameCapability();
@@ -99,5 +101,6 @@ void main() {
       expect(built.map((b) => b.name), isNot(contains('grain_event_wait')));
     },
     timeout: const Timeout(Duration(seconds: 30)),
+    skip: nativeSkipReason,
   );
 }

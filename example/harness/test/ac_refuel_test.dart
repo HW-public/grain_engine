@@ -17,6 +17,8 @@ import 'package:grain_engine/src/grain_wasm/src/rust/api.dart' as api;
 import 'package:grain_engine/src/native_bootstrap.dart'
     show ensureBundledGrainWasmNative;
 
+import 'native_guard.dart';
+
 /// ABI-conformant module whose `search` burns a fixed amount of fuel and
 /// returns a completed `{}` result on the first poll.
 const _burnWat = r'''
@@ -54,53 +56,63 @@ void main() {
     if (file.existsSync()) file.deleteSync();
   });
 
-  test('one call costs about one perCallFuel budget', () async {
-    final plugin = await GrainPlugin.instantiate(
-      wasmPath,
-      consumeFuel: true,
-      perCallFuel: 50000000,
-    );
-    addTearDown(plugin.dispose);
+  test(
+    'one call costs about one perCallFuel budget',
+    () async {
+      final plugin = await GrainPlugin.instantiate(
+        wasmPath,
+        consumeFuel: true,
+        perCallFuel: 50000000,
+      );
+      addTearDown(plugin.dispose);
 
-    final fuel = plugin.instance.fuel()!;
-    final before = fuel.fuelConsumed();
-    expect(await plugin.callSearch('https://example.com/'), '{}');
-    final delta = fuel.fuelConsumed() - before;
+      final fuel = plugin.instance.fuel()!;
+      final before = fuel.fuelConsumed();
+      expect(await plugin.callSearch('https://example.com/'), '{}');
+      final delta = fuel.fuelConsumed() - before;
 
-    expect(delta, greaterThan(0), reason: 'search must burn metered fuel');
-    expect(
-      delta,
-      lessThan(50000000),
-      reason: 'calibration assumed one call fits well under the probe budget',
-    );
-  }, timeout: const Timeout(Duration(seconds: 60)));
+      expect(delta, greaterThan(0), reason: 'search must burn metered fuel');
+      expect(
+        delta,
+        lessThan(50000000),
+        reason: 'calibration assumed one call fits well under the probe budget',
+      );
+    },
+    timeout: const Timeout(Duration(seconds: 60)),
+    skip: nativeSkipReason,
+  );
 
-  test('a second search call still has fuel', () async {
-    // Calibrate the exact per-call cost with a generous budget first.
-    final probe = await GrainPlugin.instantiate(
-      wasmPath,
-      consumeFuel: true,
-      perCallFuel: 50000000,
-    );
-    final probeFuel = probe.instance.fuel()!;
-    final before = probeFuel.fuelConsumed();
-    expect(await probe.callSearch('https://example.com/'), '{}');
-    final perCall = probeFuel.fuelConsumed() - before;
-    probe.dispose();
+  test(
+    'a second search call still has fuel',
+    () async {
+      // Calibrate the exact per-call cost with a generous budget first.
+      final probe = await GrainPlugin.instantiate(
+        wasmPath,
+        consumeFuel: true,
+        perCallFuel: 50000000,
+      );
+      final probeFuel = probe.instance.fuel()!;
+      final before = probeFuel.fuelConsumed();
+      expect(await probe.callSearch('https://example.com/'), '{}');
+      final perCall = probeFuel.fuelConsumed() - before;
+      probe.dispose();
 
-    // One call's budget plus 10%: enough for one call, far too little for two.
-    final plugin = await GrainPlugin.instantiate(
-      wasmPath,
-      consumeFuel: true,
-      perCallFuel: perCall + perCall ~/ 10,
-    );
-    addTearDown(plugin.dispose);
+      // One call's budget plus 10%: enough for one call, far too little for two.
+      final plugin = await GrainPlugin.instantiate(
+        wasmPath,
+        consumeFuel: true,
+        perCallFuel: perCall + perCall ~/ 10,
+      );
+      addTearDown(plugin.dispose);
 
-    expect(await plugin.callSearch('https://a.test/'), '{}');
-    expect(
-      await plugin.callSearch('https://b.test/'),
-      '{}',
-      reason: 'perCallFuel must be refilled before each guest call',
-    );
-  }, timeout: const Timeout(Duration(seconds: 60)));
+      expect(await plugin.callSearch('https://a.test/'), '{}');
+      expect(
+        await plugin.callSearch('https://b.test/'),
+        '{}',
+        reason: 'perCallFuel must be refilled before each guest call',
+      );
+    },
+    timeout: const Timeout(Duration(seconds: 60)),
+    skip: nativeSkipReason,
+  );
 }

@@ -17,6 +17,8 @@ import 'package:grain_engine/src/capability/policy.dart';
 
 import 'ac_fixture.dart';
 
+import 'native_guard.dart';
+
 const String _loopback = 'https://127.0.0.1:8080';
 
 void main() {
@@ -65,7 +67,7 @@ void main() {
     });
   });
 
-  group('AC10 plugin layer', () {
+  group('AC10 plugin layer', skip: nativeSkipReason, () {
     test('a plugin declaring a private net rule is refused at load', () async {
       final file = writeAcProbeWasm(
         name: 'ac10_private.wasm',

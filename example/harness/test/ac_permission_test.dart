@@ -17,6 +17,8 @@ import 'package:grain_engine/src/protocol/error_envelope.dart';
 
 import 'ac_fixture.dart';
 
+import 'native_guard.dart';
+
 const Map<String, dynamic> _netOnlyA = {
   'net': ['https://a.com:443'],
 };
@@ -40,7 +42,7 @@ void main() {
     });
   });
 
-  group('AC5 plugin layer', () {
+  group('AC5 plugin layer', skip: nativeSkipReason, () {
     /// Loads the probe with [permissions] and asks it to fetch [url].
     ///
     /// The host answers a denied request with the v1 error envelope
