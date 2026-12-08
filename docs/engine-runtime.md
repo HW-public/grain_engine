@@ -80,10 +80,19 @@ cp -r jniLibs/* ../android/src/main/jniLibs/     # 放进插件模块
 - 脚本绝不改写 `src/api.rs`；`Cargo.toml` 是唯一 manifest
 - 16KB 页对齐由 `.cargo/config.toml` 的 `-Wl,-z,max-page-size=16384` 保证
 
-> **发布前必须处理**：仓库内已提交的 `android/src/main/jniLibs/*.so` 是
-> 12-03 的旧构建，早于 trap 修复（C-unwind libcall 帧）与 stage-0.9 的
-> REGISTRY/epoch。必须在有 NDK 的环境重编后再发布；在此之前 Android 端
-> 的 trap 行为不被保证。
+> **wasmi 后端的硬约束（2026-12-08 调研结论）**：`wasmi_wasi 0.31.2` 依赖
+> `wasi-common 2.0.2`，而 `wasmtime-wasi 14` 依赖 `wasi-common 14.0.4`；两者
+> 都声明 `links = "wasi-common-19"`，**cargo 永远无法在同一依赖图里共存**。
+> 因此 wasmi 后端若要做，只能不带 WASI（`--no-default-features --features
+> wasmi`），并把 `WasiConfig` 在 wasmi 下明确报错。这条约束决定了 wasmi 不是
+> 「复制旧快照改改 cfg」那么简单，需单独立项。
+
+> **Android 产物状态（2026-12-08 更新）**：
+> - `arm64-v8a` / `x86_64` 的 `.so` **已用 NDK r28c 重编**（含 C-unwind 补丁、
+>   REGISTRY、epoch），16KB 对齐已用 NDK llvm-readelf 验证。
+> - `armeabi-v7a` 的 `.so` **仍是 12-03 的旧构建**，不含 trap 修复与 epoch。
+>   wasmi 落地前无法重编。**发布前必须删除该文件**，否则 armv7 设备会拿到
+>   有缺陷的 trap 行为。
 
 ### 分发
 

@@ -16,7 +16,7 @@
 | --- | --- | --- |
 | 核心协议 | ✅ **冻结** | 5 个导出 `alloc`/`dealloc`/`metadata_json`/`take_result`/`free_result`；错误信封（5 错误码 + `ok`）；guest handle 空间（`0x4000_0000` 基址）；`abiVersion`；`capabilities` |
 | 宿主调用约定 | ❌ 延后 v1.1 | import 是「同步阻塞 + 回填」还是「可挂起」；以 `capabilities[].callModel` 字段表达 |
-| permissions | ⚠️ 可选，不默认拒绝 | v1 中为空 = 继承宿主策略 + 警告；默认拒绝推迟到 v2 |
+| permissions | ✅ **fail-closed（2026-12-08 定稿按实现）** | v1 插件（abiVersion ≥ 1）注入策略后为空 = 全部网络请求被拒（`permission` 信封）；v0.2 插件不注入策略，保持旧行为 |
 
 冻结承诺：v1 冻结后，上述核心协议的破坏性变更必须走 **v2 + 双版本共存期**；
 v1.x 内只增不改（新增可选导出、新增 metadata 字段、新增错误码之外的信封字段）。
@@ -29,7 +29,7 @@ v1.x 内只增不改（新增可选导出、新增 metadata 字段、新增错�
 | --- | --- | --- | --- |
 | `abiVersion` | int | ✅ | ABI 版本号，v1 = `1`。宿主校验 **major**：插件声明版本高于宿主支持版本 → 拒绝装载，错误信封 `code:"abi"`，message 含双方版本。缺省按 `0`（v0.2）处理并 warn |
 | `capabilities` | string[] | ✅（v1 插件） | 能力声明，如 `["http","log","md5"]`。宿主只注册「插件声明 ∩ 宿主支持 ∩ 模块实际 import」；v1 语义 fail-closed（未声明 → 拒绝装载），`compatV02()` 过渡模式放行 + warn |
-| `permissions` | object | 可选 | 权限声明（见下）。**为空 = 继承宿主策略 + 警告**，不默认拒绝（§16.5） |
+| `permissions` | object | v1 必填（fail-closed） | 权限声明（见下）。v1 插件缺省 = 全部网络请求被拒；私有网段永远默认拒绝，显式 host 也需 `allowPrivateNetwork` 放行（AC10） |
 | `maxMemoryBytes` | int | 可选 | 内存配额上限，缺省 **16 MiB**（`16777216`）。宿主 ResourceLimiter 按增量拒绝，`memory.grow` 超限 trap（`SandboxError`） |
 | `keyId` | string? | 可选 | 插件分发密钥标识（为 grain_plugins 签名清单预留；引擎 v1 不验证签名，仅透传保留） |
 
@@ -114,9 +114,10 @@ last_error_for(handle:i32) -> ptr   // 0 = 该 handle 无错误；非 0 = 错误
 | 有 `capabilities` 但无 `permissions` | 拒绝 | 放行，按「宿主策略」处理 + warn |
 | 完整声明 | 正常 | 正常 |
 
-`compatV02()` 必须在 **v1.1 移除**，届时旧插件必须已重发；CI 增加
-「compatV02 使用时长」告警。v1 发布说明必须写：「升级引擎后需重发插件
-（补 abiVersion/capabilities/permissions），或显式开启 compatV02 过渡模式」。
+> ⚠️ **实现勘误（2026-12-08）**：`compatV02()` API 未按矩阵落地。实际行为：
+> v0.2 插件（无 abiVersion）默认保持旧行为（不注入策略、不拒绝），v1 插件
+> fail-closed。矩阵右列描述的过渡语义由「v0.2 默认放行」隐式覆盖。若未来
+> 需要显式 compatV02 开关，按本矩阵实现并在此处更新。
 
 ### guest 导出（v1 视角）
 
