@@ -238,3 +238,47 @@ void deleteAcProbeWasm(File file) {
   final dir = file.parent;
   if (dir.existsSync()) dir.deleteSync(recursive: true);
 }
+
+/// WAT source of the doc-capability probe module (ac_doc_capability_test).
+///
+/// No shipped plugin declares the doc imports, so the test builds this module
+/// from WAT at runtime via grain_wasm's `parseWatFormat`. The guest-side probe
+/// functions call one doc import each and then `grain_event_wait` to pull the
+/// host response back into linear memory, so assertions run on the real host
+/// envelope. Mirrors example/spikes/bin/s8_doc_caps.dart.
+const String acDocProbeWat = r'''
+(module
+  (import "grain" "grain_doc_open" (func $doc_open (param i32 i32) (result i32)))
+  (import "grain" "grain_doc_extract" (func $doc_extract (param i32 i32 i32) (result i32)))
+  (import "grain" "grain_doc_close" (func $doc_close (param i32) (result i32)))
+  (import "grain" "grain_event_wait" (func $event_wait (param i32 i32 i32) (result i32)))
+  (memory (export "memory") 1)
+  (func (export "alloc") (param i32) (result i32) i32.const 16)
+  (func (export "dealloc") (param i32 i32))
+  (func (export "take_result") (param i32) (result i32) i32.const 0)
+  (func (export "free_result") (param i32))
+  (func (export "probe_open") (param $ptr i32) (param $len i32) (result i32)
+    local.get $ptr
+    local.get $len
+    call $doc_open)
+  (func (export "probe_extract")
+    (param $doc i32) (param $ptr i32) (param $len i32)
+    (param $buf i32) (param $cap i32) (result i32)
+    local.get $doc
+    local.get $ptr
+    local.get $len
+    call $doc_extract
+    local.get $buf
+    local.get $cap
+    call $event_wait)
+  (func (export "probe_close") (param $buf i32) (param $cap i32) (result i32)
+    (local $h i32)
+    i32.const 999
+    call $doc_close
+    local.set $h
+    local.get $h
+    local.get $buf
+    local.get $cap
+    call $event_wait)
+)
+''';
