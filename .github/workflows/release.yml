@@ -62,6 +62,55 @@ jobs:
             exit 1
           fi
 
+      - name: Verify bundled Android libs match native source
+        run: |
+          # 已提交的 jniLibs/*.so 同样是预编译产物，消费方不会本地重编。
+          # native/runtime 的 Rust 源码改动后忘记重编 .so，就会把旧运行时
+          # 发给 Android 端，故与上面的 dll 检测同样的判定方式：
+          # 取「最后一次修改该 .so 的提交」，若该提交之后 native/runtime
+          # 仍有 diff，说明 .so 落后于源码，直接失败。
+          #
+          # 两个 ABI 各算一次，取较早的提交作参考：若只重编了其中一个，
+          # 另一个必然在参考提交之后仍有 diff，从而被检测出来。
+          SO_ARM=android/src/main/jniLibs/arm64-v8a/libgrain_wasm_dart.so
+          SO_X64=android/src/main/jniLibs/x86_64/libgrain_wasm_dart.so
+          for SO in "$SO_ARM" "$SO_X64"; do
+            if [ ! -f "$SO" ]; then
+              echo "缺少 $SO，Android 端无法加载运行时" >&2
+              exit 1
+            fi
+            if [ -z "$(git log -1 --format=%H -- "$SO")" ]; then
+              echo "$SO 未被 git 跟踪" >&2
+              exit 1
+            fi
+          done
+          ARM_COMMIT=$(git log -1 --format=%H -- "$SO_ARM")
+          X64_COMMIT=$(git log -1 --format=%H -- "$SO_X64")
+          echo "arm64-v8a .so 最后更新于提交 $ARM_COMMIT"
+          echo "x86_64    .so 最后更新于提交 $X64_COMMIT"
+          if git merge-base --is-ancestor "$ARM_COMMIT" "$X64_COMMIT"; then
+            SO_COMMIT="$ARM_COMMIT"
+          elif git merge-base --is-ancestor "$X64_COMMIT" "$ARM_COMMIT"; then
+            SO_COMMIT="$X64_COMMIT"
+          else
+            echo "两个 .so 的最后更新提交分叉，无法确定参考提交" >&2
+            exit 1
+          fi
+          echo "参考提交（较早者）：$SO_COMMIT"
+          if ! git diff --quiet "$SO_COMMIT" HEAD -- \
+            native/runtime/src \
+            native/runtime/Cargo.toml \
+            native/runtime/Cargo.lock; then
+            echo "native/runtime 在 Android .so 之后有改动，.so 已过期：" >&2
+            git diff --stat "$SO_COMMIT" HEAD -- \
+              native/runtime/src \
+              native/runtime/Cargo.toml \
+              native/runtime/Cargo.lock >&2
+            echo "请用 native/runtime/build_android.sh 重编并提交 .so" >&2
+            echo "（见 docs/engine-runtime.md）后再发版。" >&2
+            exit 1
+          fi
+
       - name: Package engine artifact
         run: bash tool/package_release.sh
 
