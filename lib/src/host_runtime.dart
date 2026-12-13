@@ -178,6 +178,10 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
   /// 自己的状态机推进（典型的 poll 里发请求、下一轮再取结果），不是死锁。
   int _hostActivity = 0;
 
+  /// 最近一次宿主结果交付给 guest 的时刻（off-main：`postEventResponse`
+  /// 成功后）。pump 的空转判定用它给「完成→消费」窗口留宽限期。
+  DateTime? _lastHostSettledAt;
+
   /// 本实例打开过、尚未关闭的 docId（契约 §3：dispose 必须全部释放）。
   final Set<int> _docIds = {};
 
@@ -539,7 +543,17 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
   /// 未消费结果条目的存活上限：表满时先回收超过该时长且已落定的条目
   /// （阶段 0.3 / AC12）。60s = 2 × pump 默认预算（30s）：guest 只能在活动
   /// 调用内到达 event_wait，超过两倍预算仍未读走的条目必属被放弃的调用。
+  ///
+  /// 注意：off-main 路径下条目在 `postEventResponse` 成功后即从表里移除
+  /// （见 [complete]），本 TTL 只对同步路径与「投递失败」的残留条目兜底。
   static const Duration hostResultTtl = Duration(seconds: 60);
+
+  /// off-main 下宿主结果交付后立即从表里移除；从交付到 guest 经 event_wait
+  /// 取走之间有一个很短的窗口（可能跨一轮 poll）。pump 的死锁快速判定
+  /// （「pending 为空且表为空且无新 host 调用」）在这个窗口内必须让路，
+  /// 否则会把正常推进误判成 deadlock（见 `ac_pump_liveness_test` 的反例）。
+  /// 5s 远大于窗口、又远小于 30s 的 pump 预算：真卡死仍能快速失败。
+  static const Duration hostSettledGrace = Duration(seconds: 5);
 
   /// 从 custom section 里取 metadata 声明的 maxMemoryBytes（缺失/非法返回 null）。
   ///
@@ -616,7 +630,11 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
       if (e is GrainException) {
         // 只有真正的 guest trap（含 epoch/fuel）计熔断；业务错误
         // （AbiError/PluginException/CircuitOpenError 等）不计也不清零。
-        if (e is SandboxError) _breaker.recordTrap();
+        if (e is SandboxError) {
+          _breaker.recordTrap();
+        } else {
+          _breaker.recordNonTrap();
+        }
         rethrow;
       }
       _breaker.recordTrap();
@@ -624,6 +642,14 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
     }
   }
 
+  /// 单次调用前的燃料充值（同步 FFI）。
+  ///
+  /// **off-main 下不可直接调用**：`instance.fuel()` 是同步 frb 调用，要实例
+  /// 锁，而 guest 调用期间锁在 worker 线程手里（与 F-02 的 ANR 同类，K-17）。
+  /// 当前调用方都在无在途 guest 调用时进入（`callLatest` 在 `_invokeInt`
+  /// 之前；`_callWithCString` 在 `asyncAllocAndWrite` 之后单独取锁），故现在
+  /// 是安全的；一旦启用 fuel，必须把充值并入 Rust 的 `call_guest` 入口，
+  /// 不要从 Dart 侧调用。**已评估：当前应用未启用 fuel，路径不可达。**
   void _refuel() {
     final amount = perCallFuel;
     if (amount == null) return;
@@ -679,6 +705,11 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
   /// 锁，主 isolate 调它会阻塞。deadline 由 Rust 侧在 `call_guest` 进入时
   /// 用 store 内保存的 `epoch_ticks` 刷新（与同步路径同一份策略）。
   Future<R> _guardAsync<R>(String what, Future<R> Function() call) async {
+    // dispose 后实例已被销毁：任何 off-main guest 调用都不再安全（worker
+    // 可能仍持锁），直接以沙箱错误退出，避免在途 pump 永久等待。
+    if (_disposed) {
+      throw SandboxError(name, 'disposed during pump', detail: 'while $what');
+    }
     _breaker.ensureCanCall();
     try {
       final result = await call();
@@ -687,7 +718,11 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
     } catch (e) {
       _record(3, 'guest trap on $what', error: e);
       if (e is GrainException) {
-        if (e is SandboxError) _breaker.recordTrap();
+        if (e is SandboxError) {
+          _breaker.recordTrap();
+        } else {
+          _breaker.recordNonTrap();
+        }
         rethrow;
       }
       _breaker.recordTrap();
@@ -895,16 +930,45 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
   Future<String> _pumpAsync(int guestHandle, {Duration? timeout}) async {
     final budget = timeout ?? const Duration(seconds: 30);
     final sw = Stopwatch()..start();
+
+    // 每次 await 都要吃剩余预算：实例 dispose 或 worker 卡死时，await 本身
+    // 可能永不返回，只在两次 await 之间检查预算兜不住（K-01/K-15）。
+    TimeoutError budgetExhausted() => TimeoutError(
+      name,
+      'pump timed out after ${budget.inSeconds}s',
+      detail: 'guest handle ${guestHandle.toRadixString(16)} still pending',
+    );
+    Future<T> bounded<T>(Future<T> future) async {
+      final remaining = budget - sw.elapsed;
+      if (remaining <= Duration.zero) throw budgetExhausted();
+      try {
+        return await future.timeout(remaining);
+      } on TimeoutException {
+        throw budgetExhausted();
+      }
+    }
+
     while (true) {
+      if (_disposed) {
+        throw SandboxError(
+          name,
+          'disposed during pump',
+          detail: 'guest handle ${guestHandle.toRadixString(16)} orphaned',
+        );
+      }
       final activityBefore = _hostActivity;
-      final result = await _guardAsync(
-        'take_result',
-        () => instance.asyncTakeResult(handle: guestHandle),
+      final result = await bounded(
+        _guardAsync(
+          'take_result',
+          () => instance.asyncTakeResult(handle: guestHandle),
+        ),
       );
       if (result != null) return result;
-      final errJson = await _guardAsync(
-        'last_error',
-        () => instance.asyncLastError(handle: guestHandle),
+      final errJson = await bounded(
+        _guardAsync(
+          'last_error',
+          () => instance.asyncLastError(handle: guestHandle),
+        ),
       );
       if (errJson != null) {
         throw grainExceptionFromEnvelope(name, errJson);
@@ -922,7 +986,16 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
         //     (a state machine that requests in one poll, reads the next).
         // Only when nothing is outstanding AND nothing new was issued is the
         // plugin genuinely stuck. Otherwise yield and retry.
-        if (_hostResults.isEmpty && _hostActivity == activityBefore) {
+        //
+        // off-main 下 worker 发起的宿主结果交付后立即从表里移除（见
+        // [complete]），因此「表为空」不再代表无在途工作：交付到 guest 读走
+        // 之间还有窗口，窗口内必须给宽限，不能判死锁。
+        final recentlySettled =
+            _lastHostSettledAt != null &&
+            DateTime.now().difference(_lastHostSettledAt!) < hostSettledGrace;
+        if (_hostResults.isEmpty &&
+            _hostActivity == activityBefore &&
+            !recentlySettled) {
           throw PluginException(
             this,
             'guest handle ${guestHandle.toRadixString(16)} pending '
@@ -930,33 +1003,16 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
           );
         }
         final idle = budget - sw.elapsed;
-        if (idle <= Duration.zero) {
-          throw TimeoutError(
-            name,
-            'pump timed out after ${budget.inSeconds}s',
-            detail:
-                'guest handle ${guestHandle.toRadixString(16)} still pending',
-          );
-        }
+        if (idle <= Duration.zero) throw budgetExhausted();
         await _yieldPoll(idle);
         continue;
       }
       final remaining = budget - sw.elapsed;
-      if (remaining <= Duration.zero) {
-        throw TimeoutError(
-          name,
-          'pump timed out after ${budget.inSeconds}s',
-          detail: 'guest handle ${guestHandle.toRadixString(16)} still pending',
-        );
-      }
+      if (remaining <= Duration.zero) throw budgetExhausted();
       try {
         await Future.any(pending).timeout(remaining);
       } on TimeoutException {
-        throw TimeoutError(
-          name,
-          'pump timed out after ${budget.inSeconds}s',
-          detail: 'guest handle ${guestHandle.toRadixString(16)} still pending',
-        );
+        throw budgetExhausted();
       }
     }
   }
@@ -986,10 +1042,24 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
   /// and size, which are stable for the duration of the guest call.
   Uint8List? _directView;
 
+  /// 当前是否正在服务一个来自 worker 的异步 host 回调。只有此时才禁止
+  /// 回退同步 `memory.view`（worker 持锁）；主 isolate 上直接调用导出函数
+  /// 的同步路径（harness 探针、`_pumpAsync` 之外的用例）仍可安全读 view。
+  bool _servingHostCall = false;
+
   @override
   Uint8List readBytes(int ptr, int len) {
     final direct = _directView;
     if (direct != null) return Uint8List.sublistView(direct, ptr, ptr + len);
+    // 服务 worker 回调时内存指针缺失（契约 memoryPtr == 0）属于协议违例。
+    // **不能**回退同步 `memory.view`：那要实例锁，而 worker 正持锁等 reply
+    // → 互等死锁（K-06）。`_serveHostCall` 已提前拒绝这类回调，这里兜底。
+    if (_servingHostCall) {
+      throw AbiError(
+        name,
+        'guest memory unavailable for host callback (no direct view)',
+      );
+    }
     return Uint8List.sublistView(memory.view, ptr, ptr + len);
   }
 
@@ -1022,12 +1092,18 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
     final result = _hostResults.valueOf(handle);
     if (result == null || result.isCompleted) return;
     result.complete(responseJson);
-    if (_offMainIsolate) {
+    if (result.ownedByWorker) {
+      // worker 发起的 host 调用：event_wait 由原生层应答（`EVENT_RESPONSES`
+      // 投递成功即删），Dart 侧条目已无人再读：立即移除，避免表长期非空
+      // 拖累 pump 的「no host work」快速判定与 64 条上限。主 isolate 直接
+      // 调导出函数产生的条目仍留给 `_eventWait` 消费。
       postEventResponse(
         moduleId: instance.nativeId,
         handle: handle,
         response: responseJson,
       );
+      _hostResults.remove(handle);
+      _lastHostSettledAt = DateTime.now();
     }
   }
 
@@ -1054,7 +1130,7 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
     assert(handle < guestHandleBase);
     if (!_hostResults.register(
       handle,
-      _HostResult(),
+      _HostResult(ownedByWorker: _servingHostCall),
       cap: maxPendingHostResults,
     )) {
       _record(2, 'host result table full, rejecting doc request');
@@ -1070,15 +1146,20 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
     assert(handle < guestHandleBase);
     _nextHostHandle = handle + 1;
     _hostActivity++;
-    // 同步路径沿用旧语义：不检查上限（调用方立即消费，不占表）。
-    _hostResults.register(handle, _HostResult()..complete(responseJson));
-    if (_offMainIsolate) {
+    if (_servingHostCall) {
+      // worker 发起（reply 阶段已通过 postEventResponse/complete 投递），
+      // 直接走原生 event_wait，不占表（否则 60s TTL 内表一直非空）。
       postEventResponse(
         moduleId: instance.nativeId,
         handle: handle,
         response: responseJson,
       );
+      _lastHostSettledAt = DateTime.now();
+      return handle;
     }
+    // 主 isolate 直接调导出函数的同步路径沿用旧语义：不检查上限（调用方
+    // 立即经 Dart 侧 `_eventWait` 消费，不占表）。
+    _hostResults.register(handle, _HostResult()..complete(responseJson));
     return handle;
   }
 
@@ -1123,7 +1204,9 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
     _hostResults.clear();
     _releaseDocs();
     instance.dispose();
-    // 卸载即丢弃熔断状态：下次装载同名插件从头计数（阶段 4.3）。
+    // 卸载即丢弃熔断状态：先复位再移除（更新插件时同名实例会复用注册表，
+    // 不 reset 会把旧实例的 open 状态带进新实例，K-16）。
+    circuitBreakers.breakerFor(name).reset();
     circuitBreakers.remove(name);
   }
 
@@ -1155,11 +1238,26 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
   Future<void> _serveHostCall(HostCallEvent event) async {
     final callId = event.callId;
     List<WasmVal> results;
-    _directView = event.memoryPtr > 0
-        ? ffi.Pointer<ffi.Uint8>.fromAddress(
-            event.memoryPtr,
-          ).asTypedList(event.memorySize)
-        : null;
+    // 契约：memoryPtr == 0 表示「内存未知」。此时**不能**执行回调：能力层
+    // 读参（readBytes）会回退到同步 `memory.view`，而 worker 线程正持实例
+    // 锁等这次 reply → 主 isolate 与 worker 互等死锁（K-06）。按回调异常
+    // 同形处理：记日志 + 回零结果，让 guest 侧的导入调用拿到确定的失败值。
+    if (event.memoryPtr <= 0) {
+      _record(
+        3,
+        'host callback skipped: guest memory unavailable '
+        '(memoryPtr=${event.memoryPtr})',
+      );
+      submitHostResult(
+        callId: callId,
+        results: List<WasmVal>.filled(event.numResults, const WasmVal.i32(0)),
+      );
+      return;
+    }
+    _directView = ffi.Pointer<ffi.Uint8>.fromAddress(
+      event.memoryPtr,
+    ).asTypedList(event.memorySize);
+    _servingHostCall = true;
     try {
       final out = instance.runHostFunctionRef(
         event.functionId,
@@ -1173,6 +1271,7 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
       results = List<WasmVal>.filled(event.numResults, const WasmVal.i32(0));
     } finally {
       _directView = null;
+      _servingHostCall = false;
     }
     submitHostResult(callId: callId, results: results);
     // ignore: avoid_print
@@ -1231,6 +1330,13 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
 /// One host-side import result: a completion signal for the host pump plus
 /// the response JSON served through grain_event_wait.
 class _HostResult {
+  _HostResult({this.ownedByWorker = false});
+
+  /// 该结果源自 worker 线程上的 guest 调用（异步 host call）。只有这类条目
+  /// 在 `postEventResponse` 后由原生层的 event_wait 消费；主 isolate 上直接
+  /// 调导出函数产生的条目仍由 Dart 侧 [_eventWait] 消费（harness 探针）。
+  final bool ownedByWorker;
+
   final Completer<void> done = Completer<void>();
   late final String _response;
 
