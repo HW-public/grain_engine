@@ -1,0 +1,22 @@
+# 统一行尾与二进制识别。
+#
+# 为什么需要：`tool/package_release.sh` 用 `git archive` 打包发布产物，而
+# `git archive` 的文本文件行尾取决于**运行平台**的 autocrlf 配置。Windows 上
+# 开发机通常 `core.autocrlf=true`，导出的文本是 CRLF；CI 在 Ubuntu 上是 LF。
+# 于是同一个 tag 在本地与 CI 打出的包字节不同，sha256 无法互换校验（2026-12-13
+# 发布 1.1.0/1.2.0 时发现：本地包比 Release 包大 1817 字节，全是多出的 \r）。
+#
+# `eol=lf` 让 `git archive` 在**任何平台**都导出 LF，发布产物可复现。
+
+* text=auto eol=lf
+
+# 原生库与图标是二进制，禁止任何行尾/文本转换。
+*.dll binary
+*.so binary
+*.ico binary
+*.png binary
+*.jpg binary
+
+# 发布产物（理论上不入库，兜底）。
+*.tar.gz binary
+*.zip binary
