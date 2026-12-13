@@ -78,7 +78,17 @@ class XPathCapability extends GrainCapability {
   ) async {
     String response;
     try {
-      response = await Isolate.run(() => _query(htmlBytes, xpath));
+      // 总时限：isolate 极端卡住时不能让它长期占着未落定的结果表条目
+      // （表满 64 条后新请求被拒）。超时按 abi 信封回，与解析失败同形。
+      response = await Isolate.run(
+        () => _query(htmlBytes, xpath),
+      ).timeout(const Duration(seconds: 10));
+    } on TimeoutException {
+      host.record(3, 'xpath isolate timed out');
+      response = jsonEncode({
+        'code': 'abi',
+        'message': 'xpath timed out after 10s',
+      });
     } catch (e) {
       host.record(3, 'xpath isolate failed', error: e);
       response = jsonEncode({'code': 'abi', 'message': 'xpath failed: $e'});
