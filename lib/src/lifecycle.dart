@@ -32,7 +32,9 @@ class CircuitOpenError extends GrainException {
 ///
 /// 语义：
 /// - 连续 [maxConsecutiveTraps]（默认 3）次 trap 后打开，[isOpen] 为 true；
-///   打开后 [ensureCanCall] 抛 [CircuitOpenError]，调用方必须拒绝调用；
+/// - 打开后 [ensureCanCall] 抛 [CircuitOpenError]，但在冷却期 [cooldown]
+///   （默认 60s）过后放行**一次**探测调用（半开）：成功即关闭并清零，失败
+///   则继续打开并重置冷却计时；
 /// - 任意一次成功（正常返回）清零并关闭；
 /// - 非 trap 的普通异常（[GrainException] 中除 [SandboxError] 外的业务错误）
 ///   既不计数也不清零——它们说明插件还能应答，只是本次业务失败。
@@ -40,7 +42,11 @@ class PluginCircuitBreaker {
   PluginCircuitBreaker({
     this.pluginName = 'plugin',
     this.maxConsecutiveTraps = 3,
-  }) : assert(maxConsecutiveTraps > 0);
+    this.cooldown = const Duration(seconds: 60),
+    DateTime Function()? clock,
+  }) : assert(maxConsecutiveTraps > 0),
+       assert(cooldown > Duration.zero),
+       _clock = clock ?? DateTime.now;
 
   /// 实例名，用于错误消息。
   final String pluginName;
@@ -48,30 +54,64 @@ class PluginCircuitBreaker {
   /// 触发熔断所需的连续 trap 次数。
   final int maxConsecutiveTraps;
 
+  /// 熔断打开后到允许半开探测之间的冷却时长。
+  final Duration cooldown;
+
+  final DateTime Function() _clock;
+
   int _consecutiveTraps = 0;
   bool _open = false;
+  DateTime? _openedAt;
+  bool _probeInFlight = false;
 
   /// 当前连续 trap 次数（成功后清零）。
   int get consecutiveTraps => _consecutiveTraps;
 
-  /// 是否已熔断：为 true 时调用方必须拒绝后续调用。
+  /// 是否已熔断：为 true 时调用方必须拒绝后续调用（半开探测除外）。
   bool get isOpen => _open;
 
+  /// 是否有一次半开探测在途。
+  bool get isProbing => _probeInFlight;
+
   /// 记录一次成功：清零计数并关闭熔断（成功的调用可以「治愈」插件）。
-  void recordSuccess() {
-    _consecutiveTraps = 0;
-    _open = false;
-  }
+  void recordSuccess() => reset();
 
   /// 记录一次 trap（含 fuel 耗尽、epoch 超时、`unreachable` 等）。
   void recordTrap() {
     _consecutiveTraps++;
-    if (_consecutiveTraps >= maxConsecutiveTraps) _open = true;
+    if (_probeInFlight) {
+      // 半开探测失败：保持打开并重置冷却计时。
+      _probeInFlight = false;
+      _open = true;
+      _openedAt = _clock();
+      return;
+    }
+    if (_consecutiveTraps >= maxConsecutiveTraps) {
+      if (!_open) _openedAt = _clock();
+      _open = true;
+    }
+  }
+
+  /// 无条件复位（关闭熔断、清零计数与计时）。
+  void reset() {
+    _consecutiveTraps = 0;
+    _open = false;
+    _openedAt = null;
+    _probeInFlight = false;
   }
 
   /// 熔断时抛 [CircuitOpenError]；调用方在任何 guest 调用前调用。
+  ///
+  /// 冷却期过后的第一次调用作为半开探测放行（同一时刻只允许一次）。
   void ensureCanCall() {
     if (!_open) return;
+    final openedAt = _openedAt;
+    final cooledDown =
+        openedAt != null && _clock().difference(openedAt) >= cooldown;
+    if (cooledDown && !_probeInFlight) {
+      _probeInFlight = true;
+      return;
+    }
     throw CircuitOpenError(
       pluginName,
       consecutiveTraps: _consecutiveTraps,
@@ -79,6 +119,16 @@ class PluginCircuitBreaker {
           'refusing call: plugin tripped '
           '$_consecutiveTraps times without a success',
     );
+  }
+
+  /// 记录一次「非 trap 的业务失败」（[GrainException] 中除 [SandboxError]
+  /// 外的子类，如 HTTP 业务错误）：不计数、不清零，但若这次恰好是半开探测，
+  /// 说明插件能应答——保持熔断打开并重置冷却计时，等下一轮探测。
+  void recordNonTrap() {
+    if (!_probeInFlight) return;
+    _probeInFlight = false;
+    _open = true;
+    _openedAt = _clock();
   }
 
   /// 包装一次同步 guest 调用：先检查熔断，成功清零，trap 计数。
@@ -93,6 +143,8 @@ class PluginCircuitBreaker {
     } catch (e) {
       if (isTrap(e)) {
         recordTrap();
+      } else if (e is GrainException) {
+        recordNonTrap();
       }
       rethrow;
     }

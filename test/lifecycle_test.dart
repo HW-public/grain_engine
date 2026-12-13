@@ -109,6 +109,96 @@ void main() {
       breaker.recordTrap();
       expect(breaker.isOpen, isTrue);
     });
+
+    test('reset() closes the breaker unconditionally', () {
+      final breaker = PluginCircuitBreaker(pluginName: 'p')
+        ..recordTrap()
+        ..recordTrap()
+        ..recordTrap();
+      expect(breaker.isOpen, isTrue);
+
+      breaker.reset();
+      expect(breaker.isOpen, isFalse);
+      expect(breaker.consecutiveTraps, 0);
+      expect(breaker.ensureCanCall, returnsNormally);
+    });
+
+    test('half-open probe is allowed only after the cooldown', () {
+      var now = DateTime(2026, 1, 1);
+      final breaker =
+          PluginCircuitBreaker(
+              pluginName: 'p',
+              cooldown: const Duration(seconds: 60),
+              clock: () => now,
+            )
+            ..recordTrap()
+            ..recordTrap()
+            ..recordTrap();
+      expect(breaker.isOpen, isTrue);
+
+      // 冷却期内仍然拒绝。
+      expect(breaker.ensureCanCall, throwsA(isA<CircuitOpenError>()));
+
+      // 冷却期满：放行一次探测（且同一时刻只放行一次）。
+      now = now.add(const Duration(seconds: 60));
+      expect(breaker.ensureCanCall, returnsNormally);
+      expect(breaker.isProbing, isTrue);
+      expect(breaker.ensureCanCall, throwsA(isA<CircuitOpenError>()));
+
+      // 探测成功 → 关闭并清零。
+      breaker.recordSuccess();
+      expect(breaker.isOpen, isFalse);
+      expect(breaker.consecutiveTraps, 0);
+      expect(breaker.isProbing, isFalse);
+    });
+
+    test('failed probe keeps the breaker open and restarts the cooldown', () {
+      var now = DateTime(2026, 1, 1);
+      final breaker =
+          PluginCircuitBreaker(
+              pluginName: 'p',
+              cooldown: const Duration(seconds: 60),
+              clock: () => now,
+            )
+            ..recordTrap()
+            ..recordTrap()
+            ..recordTrap();
+
+      now = now.add(const Duration(seconds: 60));
+      expect(breaker.ensureCanCall, returnsNormally); // probe admitted
+      breaker.recordTrap(); // probe trapped
+      expect(breaker.isOpen, isTrue);
+      expect(breaker.isProbing, isFalse);
+
+      // 冷却重新从失败时刻起算。
+      now = now.add(const Duration(seconds: 59));
+      expect(breaker.ensureCanCall, throwsA(isA<CircuitOpenError>()));
+      now = now.add(const Duration(seconds: 1));
+      expect(breaker.ensureCanCall, returnsNormally);
+    });
+
+    test('a non-trap failure during a probe keeps the breaker open', () {
+      var now = DateTime(2026, 1, 1);
+      final breaker =
+          PluginCircuitBreaker(
+              pluginName: 'p',
+              cooldown: const Duration(seconds: 60),
+              clock: () => now,
+            )
+            ..recordTrap()
+            ..recordTrap()
+            ..recordTrap();
+
+      now = now.add(const Duration(seconds: 60));
+      expect(
+        () => breaker.call(() => throw AbiError('p', 'business')),
+        throwsA(isA<AbiError>()),
+      );
+      expect(breaker.isOpen, isTrue);
+      expect(breaker.isProbing, isFalse);
+      // 业务错误不清零计数，也不立即放行第二次探测。
+      expect(breaker.ensureCanCall, throwsA(isA<CircuitOpenError>()));
+    });
   });
 
   group('PluginCircuitBreakerRegistry', () {
