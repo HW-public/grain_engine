@@ -5,6 +5,31 @@
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-13
+
+### Added
+
+- 熔断器半开：连续 trap 打开后，冷却期（默认 60 秒）结束放行一次探测调用；
+  成功即关闭清零，失败则保持打开并重置冷却计时
+
+### Changed
+
+- `grain_xpath_query` 的 HTML 解码、解析、查询与 JSON 编码移入
+  `Isolate.run`，主 isolate 只做字节拷贝与结果转发；响应形状不变。
+  该能力现在异步应答，PDK 的 `xpath_query(..).await` 无需改动
+
+### Fixed
+
+- 异步泵的每次 await 都吃剩余预算：实例 dispose 或 worker 卡死时不再永久挂住
+- 异步 host 回调拿不到直接内存视图（`memoryPtr == 0`）时跳过回调并回零结果，
+  不再回退同步 `memory.view` 造成主 isolate 与 worker 互等死锁
+- 宿主结果按 `ownedByWorker` 区分来源，主 isolate 同步路径的条目不再被提前移除
+- pump 死锁快速判定新增 5 秒交付宽限（`hostSettledGrace`），避免把正常推进误判
+  为死锁
+- `dispose` 先复位熔断状态再从注册表移除，同名的更新实例不再继承旧的 open 状态
+- XPath 后台 isolate 增加 10 秒总时限，超时按 `abi` 信封返回，避免未落定的
+  结果表条目长期占位而耗尽 64 条上限
+
 ## [1.1.0] - 2026-12-08
 
 ### Added
