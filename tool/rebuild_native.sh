@@ -21,8 +21,9 @@ ARTIFACTS=(
   native/windows-x64/grain_wasm_dart.dll
   android/src/main/jniLibs/arm64-v8a/libgrain_wasm_dart.so
   android/src/main/jniLibs/x86_64/libgrain_wasm_dart.so
+  android/src/main/jniLibs/armeabi-v7a/libgrain_wasm_dart.so
 )
-ABIS=(arm64-v8a x86_64)
+ABIS=(arm64-v8a x86_64 armeabi-v7a)
 
 # ---------------------------------------------------------------- 校验模式 --
 do_check() {
@@ -107,6 +108,7 @@ fi
 echo "==> 重编 Android .so（${ABIS[*]}）"
 bash native/runtime/build_android.sh "$TMP_DIR/jniLibs" "${ABIS[@]}" >/dev/null
 for abi in "${ABIS[@]}"; do
+  mkdir -p "android/src/main/jniLibs/$abi"
   install_file "$TMP_DIR/jniLibs/$abi/libgrain_wasm_dart.so" \
     "android/src/main/jniLibs/$abi/libgrain_wasm_dart.so"
 done
