@@ -17,13 +17,13 @@ wat = "1.247.0"
 
 rayon = "1.11.0"
 
-wasmtime = { version = "51.0.2", default-features = false, features = ["cranelift", "runtime", "std", "anyhow", "backtrace", "parallel-compilation", "wat"] }
-wasmtime-wasi = { version = "51.0.2", default-features = false, features = ["p1"] }
+wasmtime = { path = "E:/CLion/CLionProject/wasmtime/crates/wasmtime", default-features = false, features = ["cranelift", "runtime", "std", "anyhow", "backtrace", "parallel-compilation", "wat"] }
+wasmtime-wasi = { path = "E:/CLion/CLionProject/wasmtime/crates/wasi", default-features = false, features = ["p1"] }
 tokio = { version = "1", features = ["io-util"] }
 
 [features]
-# Single runtime backend: Cranelift on x86_64/aarch64, Pulley interpreter on
-# hosts without a Cranelift backend (e.g. armv7 / armeabi-v7a).
+# Single runtime backend: Cranelift on x86_64/aarch64 and, via the local
+# arm32 wasmtime fork, on armv7 / armeabi-v7a as well.
 default = ["wasmtime", "wasi"]
 wasi = []
 wasmtime = []

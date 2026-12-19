@@ -5,16 +5,17 @@
 #   ANDROID_NDK_HOME=<ndk 路径> ./build_android.sh [输出目录] [abi...]
 # 默认输出到 ./jniLibs，目录结构为 <abi>/libgrain_wasm_dart.so。
 # 默认 ABI：arm64-v8a x86_64 armeabi-v7a（单 wasmtime 后端：
-#   arm64-v8a/x86_64 用 Cranelift 编译，armeabi-v7a 自动落 Pulley 解释器）。
+#   三个 ABI 都用 Cranelift 编译，armeabi-v7a 走 wasmtime fork 的 Cranelift
+#   ARM32 后端，不再退到 Pulley 解释器）。
 #
 # 重要：本脚本**不再改写任何源码**。
 #   src/api.rs 是唯一实现，直接参与编译；不存在 api_wasmtime.rs /
 #   api_wasmi.rs 副本（12-03 的旧副本已删除：它们缺 stage-0.9 的
 #   per-instance REGISTRY 与 epoch 支持，却在旧脚本里用 `cp` 覆盖 api.rs，
 #   会把新实现静默回退）。
-#   后端只能由 Cargo feature 选择，且当前只有 wasmtime 51 一条路径：
-#   wasmtime 51 的 build.rs 在无 Cranelift 后端的宿主（armv7）上自动选
-#   Pulley 解释器，epoch 时间中断同样生效（见 tests/epoch_trap.rs）。
+#   后端只能由 Cargo feature 选择，且当前只有 wasmtime 一条路径：
+#   armv7 后端来自本地 arm32 wasmtime fork 的 Cranelift ARM32 后端
+#   （Cargo.toml 的 path 依赖），epoch 时间中断同样生效（见 tests/epoch_trap.rs）。
 #
 # 产物状态：android/src/main/jniLibs/ 内 arm64-v8a、x86_64 与 armeabi-v7a
 #   的 `.so` 均由本脚本生成，16KB 对齐已用 NDK llvm-readelf 验证。重新生成：

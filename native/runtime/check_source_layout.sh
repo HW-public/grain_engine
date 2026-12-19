@@ -34,7 +34,7 @@ fi
 grep -q '^default = \["wasmtime"' Cargo.toml \
   || fail "Cargo.toml 默认 feature 不是 wasmtime"
 
-# 6. wasmtime 51（Cranelift + 内置 Pulley）是唯一运行时，不允许退回 wasmtime 14
+# 6. wasmtime（Cranelift，armv7 经本地 arm32 fork）是唯一运行时，不允许退回 wasmtime 14
 #    或引入第二个解释器后端；vendor 目录与 patch 不再需要。
 if [ -d vendor ]; then
   fail "发现 vendor/ 目录：wasmtime 51 走 crates.io，旧的 vendor patch 应保持删除"

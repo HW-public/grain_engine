@@ -59,7 +59,7 @@ fn assert_epoch_trap(mut config: Config) {
 
 #[test]
 fn epoch_trap_is_a_typed_error() {
-    // On armv7 (no Cranelift host backend) wasmtime selects the built-in
-    // Pulley interpreter automatically, so this covers Pulley there too.
+    // armv7 also runs Cranelift now (the local arm32 wasmtime fork), so this
+    // covers the arm32 JIT backend on armv7 hosts too.
     assert_epoch_trap(Config::new());
 }
