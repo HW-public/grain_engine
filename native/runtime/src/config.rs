@@ -35,54 +35,46 @@ pub enum StdIOKind {
 
 #[cfg(feature = "wasi")]
 impl WasiConfigNative {
-    pub fn to_wasi_ctx(&self) -> anyhow::Result<wasi_common::WasiCtx> {
-        #[cfg(not(feature = "wasmtime"))]
-        use wasmi_wasi::{ambient_authority, WasiCtxBuilder};
-        #[cfg(feature = "wasmtime")]
-        use wasmtime_wasi::{ambient_authority, WasiCtxBuilder};
+    pub fn configure_wasi_builder(
+        &self,
+        wasi_builder: &mut wasmtime_wasi::WasiCtxBuilder,
+    ) -> anyhow::Result<()> {
+        use wasmtime_wasi::FsPerms;
 
-        // add wasi to linker
-        #[cfg(not(feature = "wasmtime"))]
-        let mut wasi_builder = WasiCtxBuilder::new();
-        #[cfg(feature = "wasmtime")]
-        let mut wasi_builder = &mut WasiCtxBuilder::new();
+        if !self.preopened_files.is_empty() {
+            anyhow::bail!(
+                "preopened_files is no longer supported by wasmtime-wasi 51; use preopened_dirs instead"
+            );
+        }
         if self.inherit_args {
-            wasi_builder = wasi_builder.inherit_args()?;
+            wasi_builder.inherit_args();
         }
         if self.inherit_env {
-            wasi_builder = wasi_builder.inherit_env()?;
+            wasi_builder.inherit_env();
         }
         if self.inherit_stdin {
-            wasi_builder = wasi_builder.inherit_stdin();
+            wasi_builder.inherit_stdin();
         }
         if !self.capture_stdout {
-            wasi_builder = wasi_builder.inherit_stdout();
+            wasi_builder.inherit_stdout();
         }
         if !self.capture_stderr {
-            wasi_builder = wasi_builder.inherit_stderr();
+            wasi_builder.inherit_stderr();
         }
-        if !self.args.is_empty() {
-            for value in &self.args {
-                wasi_builder = wasi_builder.arg(value)?;
-            }
+        for value in &self.args {
+            wasi_builder.arg(value);
         }
-        if !self.env.is_empty() {
-            for EnvVariable { name, value } in &self.env {
-                wasi_builder = wasi_builder.env(name, value)?;
-            }
+        for EnvVariable { name, value } in &self.env {
+            wasi_builder.env(name, value);
         }
-        if !self.preopened_dirs.is_empty() {
-            for PreopenedDir {
-                wasm_guest_path,
-                host_path,
-            } in &self.preopened_dirs
-            {
-                let dir = cap_std::fs::Dir::open_ambient_dir(host_path, ambient_authority())?;
-                wasi_builder = wasi_builder.preopened_dir(dir, wasm_guest_path)?;
-            }
+        for PreopenedDir {
+            wasm_guest_path,
+            host_path,
+        } in &self.preopened_dirs
+        {
+            wasi_builder.preopened_dir(host_path, wasm_guest_path, FsPerms::ReadWrite)?;
         }
-
-        Ok(wasi_builder.build())
+        Ok(())
     }
 }
 
@@ -139,7 +131,7 @@ impl Default for GrainWasmtimeFeatures {
     fn default() -> Self {
         GrainWasmtimeFeatures {
             name: "wasmtime".to_string(),
-            version: "14.0.4".to_string(),
+            version: "51.0.2".to_string(),
             is_browser: false,
             supported_features: WasmFeatures::supported(),
             default_features: WasmFeatures::default(),
@@ -185,35 +177,28 @@ impl From<ModuleConfig> for wasmtime::Config {
         let mut config = Self::new();
         c.multi_value.map(|v| config.wasm_multi_value(v));
         c.bulk_memory.map(|v| config.wasm_bulk_memory(v));
-        c.reference_types.map(|v| config.wasm_reference_types(v));
         c.consume_fuel.map(|v| config.consume_fuel(v));
         c.epoch_interruption.map(|v| config.epoch_interruption(v));
         if let Some(wtc) = c.wasmtime {
-            // TODO: feature incremental-cache
-            // wtc.enable_incremental_compilation.map(|v| config.enable_incremental_compilation(v));
-            // wtc.async_support.map(|v| config.async_support(v));
             wtc.debug_info.map(|v| config.debug_info(v));
-            wtc.wasm_backtrace.map(|v| config.wasm_backtrace(v));
+            if let Some(v) = wtc.wasm_backtrace {
+                if v {
+                    config.wasm_backtrace_max_frames(std::num::NonZeroUsize::new(64));
+                }
+            }
             wtc.native_unwind_info.map(|v| config.native_unwind_info(v));
-            // wtc.epoch_interruption.map(|v| config.epoch_interruption(v));
             wtc.max_wasm_stack
                 .map(|v| config.max_wasm_stack(v as usize));
             wtc.wasm_simd.map(|v| config.wasm_simd(v));
             wtc.wasm_relaxed_simd.map(|v| config.wasm_relaxed_simd(v));
             wtc.relaxed_simd_deterministic
                 .map(|v| config.relaxed_simd_deterministic(v));
-            wtc.wasm_threads.map(|v| config.wasm_threads(v));
             wtc.wasm_multi_memory.map(|v| config.wasm_multi_memory(v));
-            // TODO: wtc.tail_call.map(|v| config.wasm_tail_call(v));
             wtc.wasm_memory64.map(|v| config.wasm_memory64(v));
-            // TODO: feature component-model
-            // wtc.wasm_component_model.map(|v| config.wasm_component_model(v));
             wtc.static_memory_maximum_size
-                .map(|v| config.static_memory_maximum_size(v));
-            wtc.static_memory_forced
-                .map(|v| config.static_memory_forced(v));
+                .map(|v| config.memory_reservation(v));
             wtc.static_memory_guard_size
-                .map(|v| config.static_memory_guard_size(v));
+                .map(|v| config.memory_guard_size(v));
             wtc.parallel_compilation
                 .map(|v| config.parallel_compilation(v));
             wtc.generate_address_map

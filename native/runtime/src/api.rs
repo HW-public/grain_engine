@@ -11,10 +11,12 @@ use std::io::Write;
 use std::sync::atomic::{AtomicI64, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 pub use std::sync::{Mutex, RwLock};
-use std::{cell::RefCell, collections::HashMap, fs, sync::Arc};
-use wasi_common::pipe::WritePipe;
+use std::{cell::RefCell, collections::HashMap, sync::Arc};
 use wasmtime::*;
 pub use wasmtime::{Func, Global, GlobalType, Memory, Module, SharedMemory, Table};
+use wasmtime_wasi::cli::{IsTerminal, StdoutStream};
+use wasmtime_wasi::p1::WasiP1Ctx;
+use wasmtime_wasi::WasiCtxBuilder;
 
 type Value = wasmtime::Val;
 type ValueType = wasmtime::ValType;
@@ -344,19 +346,17 @@ impl wasmtime::ResourceLimiter for MemoryLimiter {
         _current: usize,
         desired: usize,
         _maximum: Option<usize>,
-    ) -> anyhow::Result<bool> {
-        Ok(desired <= self.max_bytes)
+    ) -> wasmtime::Result<bool> {
+        std::result::Result::Ok(desired <= self.max_bytes)
     }
 
     fn table_growing(
         &mut self,
-        _current: u32,
-        desired: u32,
-        _maximum: Option<u32>,
-    ) -> anyhow::Result<bool> {
-        // Tables are bounded by their own declared maximum; accept growth.
-        let _ = desired;
-        Ok(true)
+        _current: usize,
+        _desired: usize,
+        _maximum: Option<usize>,
+    ) -> wasmtime::Result<bool> {
+        std::result::Result::Ok(true)
     }
 }
 
@@ -367,8 +367,13 @@ fn default_val(ty: &ValueType) -> Value {
         ValueType::F32 => Value::F32(0),
         ValueType::F64 => Value::F64(0),
         ValueType::V128 => Value::V128(0.into()),
-        ValueType::ExternRef => Value::ExternRef(None),
-        ValueType::FuncRef => Value::FuncRef(None),
+        ValueType::Ref(r) => {
+            if r.heap_type().is_extern() {
+                Value::ExternRef(None)
+            } else {
+                Value::FuncRef(None)
+            }
+        }
     }
 }
 struct WasmiModuleImpl {
@@ -388,12 +393,14 @@ struct WasmiModuleImpl {
 }
 
 struct StoreState {
-    wasi_ctx: Option<wasi_common::WasiCtx>,
+    wasi_ctx: Option<WasiP1Ctx>,
     stdout: Option<StreamSink<Vec<u8>>>,
     stderr: Option<StreamSink<Vec<u8>>>,
     functions: HashMap<usize, HostFunction>,
     /// Backend resource limiter consulted on every `memory.grow`.
     limiter: MemoryLimiter,
+    /// Total fuel granted to this store (used to derive consumed fuel).
+    fuel_added: i64,
     /// Epoch ticks granted to the next guest call (`None` = epoch off).
     epoch_ticks: Option<u64>,
     /// The async host-call in flight for this store, if any (v1 stage 1.4b).
@@ -433,41 +440,25 @@ pub struct GrainWasmInstanceId(pub u32);
 fn make_wasi_ctx(
     id: &GrainWasmModuleId,
     wasi_config: &Option<WasiConfigNative>,
-) -> Result<Option<wasi_common::WasiCtx>> {
-    let mut wasi_ctx = None;
-    if let Some(wasi_config) = wasi_config {
-        let wasi = wasi_config.to_wasi_ctx()?;
-
-        if !wasi_config.preopened_files.is_empty() {
-            for value in &wasi_config.preopened_files {
-                let file = fs::File::open(value)?;
-                let wasm_file =
-                    wasmtime_wasi::file::File::from_cap_std(cap_std::fs::File::from_std(file));
-                wasi.push_file(
-                    Box::new(wasm_file),
-                    wasi_common::file::FileAccessMode::all(),
-                )?;
-            }
-        }
-
-        if wasi_config.capture_stdout {
-            let stdout_handler = ModuleIOWriter {
-                id: id.clone(),
-                is_stdout: true,
-            };
-            wasi.set_stdout(Box::new(WritePipe::new(stdout_handler)));
-        }
-        if wasi_config.capture_stderr {
-            let stderr_handler = ModuleIOWriter {
-                id: id.clone(),
-                is_stdout: false,
-            };
-            wasi.set_stderr(Box::new(WritePipe::new(stderr_handler)));
-        }
-        wasi_ctx = Some(wasi);
+) -> Result<Option<WasiP1Ctx>> {
+    let Some(wasi_config) = wasi_config else {
+        return Ok(None);
+    };
+    let mut builder = WasiCtxBuilder::new();
+    wasi_config.configure_wasi_builder(&mut builder)?;
+    if wasi_config.capture_stdout {
+        builder.stdout(ModuleIOWriter {
+            id: id.clone(),
+            is_stdout: true,
+        });
     }
-
-    Ok(wasi_ctx)
+    if wasi_config.capture_stderr {
+        builder.stderr(ModuleIOWriter {
+            id: id.clone(),
+            is_stdout: false,
+        });
+    }
+    Ok(Some(builder.build_p1()))
 }
 
 #[frb(sync)]
@@ -500,17 +491,18 @@ pub fn module_builder(
     let mut linker = <Linker<StoreState>>::new(&engine);
     let wasi_ctx = make_wasi_ctx(&module_id, &wasi_config)?;
     if wasi_ctx.is_some() {
-        wasmtime_wasi::add_to_linker(&mut linker, |ctx| ctx.wasi_ctx.as_mut().unwrap())?;
+        wasmtime_wasi::p1::add_to_linker_sync(&mut linker, |ctx| ctx.wasi_ctx.as_mut().unwrap())?;
     }
 
     let mut store = Store::new(
         &engine,
         StoreState {
-            wasi_ctx: wasi_ctx.clone(),
+            wasi_ctx,
             stdout: None,
             stderr: None,
             functions: Default::default(),
             limiter,
+            fuel_added: 0,
             epoch_ticks: epoch_ticks_per_call,
             current_call: None,
             memory_ptr: AtomicI64::new(0),
@@ -531,19 +523,21 @@ pub fn module_builder(
         let threads_vec = (0..num_threads)
             .map(|_index| {
                 let mut linker = <Linker<StoreState>>::new(&engine);
-                if wasi_ctx.is_some() {
-                    wasmtime_wasi::add_to_linker(&mut linker, |ctx| {
+                let thread_wasi_ctx = make_wasi_ctx(&module_id, &wasi_config)?;
+                if thread_wasi_ctx.is_some() {
+                    wasmtime_wasi::p1::add_to_linker_sync(&mut linker, |ctx| {
                         ctx.wasi_ctx.as_mut().unwrap()
                     })?;
                 }
                 let mut store = Store::new(
                     &engine,
                     StoreState {
-                        wasi_ctx: wasi_ctx.clone(),
+                        wasi_ctx: thread_wasi_ctx,
                         stdout: None,
                         stderr: None,
                         functions: Default::default(),
                         limiter,
+                        fuel_added: 0,
                         epoch_ticks: epoch_ticks_per_call,
                         current_call: None,
                         memory_ptr: AtomicI64::new(0),
@@ -618,6 +612,51 @@ impl Write for ModuleIOWriter {
 
     fn flush(&mut self) -> std::io::Result<()> {
         std::io::Result::Ok(())
+    }
+}
+
+impl StdoutStream for ModuleIOWriter {
+    fn async_stream(&self) -> Box<dyn tokio::io::AsyncWrite + Send + Sync> {
+        Box::new(ModuleAsyncWriter {
+            writer: ModuleIOWriter {
+                id: self.id.clone(),
+                is_stdout: self.is_stdout,
+            },
+        })
+    }
+}
+
+impl IsTerminal for ModuleIOWriter {
+    fn is_terminal(&self) -> bool {
+        false
+    }
+}
+
+struct ModuleAsyncWriter {
+    writer: ModuleIOWriter,
+}
+
+impl tokio::io::AsyncWrite for ModuleAsyncWriter {
+    fn poll_write(
+        mut self: std::pin::Pin<&mut Self>,
+        _cx: &mut std::task::Context<'_>,
+        buf: &[u8],
+    ) -> std::task::Poll<std::io::Result<usize>> {
+        std::task::Poll::Ready(self.writer.write(buf))
+    }
+
+    fn poll_flush(
+        mut self: std::pin::Pin<&mut Self>,
+        _cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::task::Poll::Ready(self.writer.flush())
+    }
+
+    fn poll_shutdown(
+        self: std::pin::Pin<&mut Self>,
+        _cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::task::Poll::Ready(std::io::Result::Ok(()))
     }
 }
 
@@ -705,8 +744,9 @@ impl GrainWasmInstanceId {
             return Ok(());
         };
         if let Some(memory) = instance.get_memory(&mut value.store, "memory") {
-            let ptr = memory.data_ptr(&mut value.store) as usize as i64;
-            let size = memory.data_size(&mut value.store) as u64;
+            let data = memory.data(&value.store);
+            let ptr = data.as_ptr() as usize as i64;
+            let size = data.len() as u64;
             value
                 .store
                 .data_mut()
@@ -818,7 +858,7 @@ impl GrainWasmModuleId {
         thread_index: usize,
         new_context: StoreContextMut<'_, StoreState>,
     ) -> RustOpaque<WFunc> {
-        let raw_id = unsafe { func.to_raw(&mut m.store) as usize };
+        let raw_id = func.to_raw(&mut m.store) as usize;
         let hf = m.store.data().functions.get(&raw_id).unwrap();
         let ff = Self::_create_function(
             new_context,
@@ -880,9 +920,9 @@ impl GrainWasmModuleId {
                         }
                         ExternalValue::Table(t) => {
                             let ty = t.ty(&m.store);
-                            let fill_value = if t.size(&m.store) > 0 {
+                            let fill_value: Option<Val> = if t.size(&m.store) > 0 {
                                 let v = t.get(&mut m.store, 0);
-                                if let Some(Val::FuncRef(Some(v))) = v {
+                                if let Some(Ref::Func(Some(v))) = v {
                                     let ff = Self::map_function(
                                         &mut m,
                                         &v,
@@ -891,12 +931,14 @@ impl GrainWasmModuleId {
                                     );
                                     Some(Val::FuncRef(Some(ff.func_wasmtime)))
                                 } else {
-                                    v
+                                    v.map(Val::from)
                                 }
                             } else {
                                 None
                             };
-                            let v = fill_value.unwrap_or_else(|| default_val(&ty.element()));
+                            let v = fill_value
+                                .and_then(|val| val.ref_())
+                                .unwrap_or_else(|| Ref::null(ty.element().heap_type()));
                             let table = Table::new(&mut thread.store, ty, v)?;
                             ExternalValue::Table(RustOpaque::new(table))
                         }
@@ -1264,7 +1306,7 @@ impl GrainWasmModuleId {
             let main_send = channels.lock().unwrap().main_send.clone();
             // TODO: try with tokio
             std::thread::spawn(move || {
-                let value: std::result::Result<Vec<WasmVal>, Error> = pool.install(|| {
+                let value: std::result::Result<Vec<WasmVal>, anyhow::Error> = pool.install(|| {
                     let iter: Vec<&[Val]> = if args.is_empty() {
                         (0..num_tasks).map(|_| [].as_slice()).collect()
                     } else {
@@ -1412,13 +1454,15 @@ impl GrainWasmModuleId {
     ) -> Result<RustOpaque<WFunc>> {
         let p: usize = hf.function_pointer.try_into().unwrap();
         let f: WasmFunction = unsafe { std::mem::transmute(p) };
+        let engine = store.as_context().engine().clone();
         let func = Func::new(
             store.as_context_mut(),
             FuncType::new(
+                &engine,
                 hf.param_types.iter().cloned().map(ValueType::from),
                 hf.result_types.iter().cloned().map(ValueType::from),
             ),
-            move |caller, params, results| {
+            move |caller, params, results| -> wasmtime::Result<()> {
                 let mapped: Vec<WasmVal> = params
                     .iter()
                     .map(|a| WasmVal::from_val(a.clone()))
@@ -1426,27 +1470,34 @@ impl GrainWasmModuleId {
                 if let Some(worker_channel) = worker_channel.clone() {
                     let guard = worker_channel.lock().unwrap();
                     // TODO: use StreamSink directly
-                    guard.1.send(FunctionCall {
-                        args: mapped,
-                        function_id: hf.function_id,
-                        function_pointer: hf.function_pointer,
-                        num_results: results.len(),
-                        worker_index: guard.0,
-                    })?;
-                    let output = guard.2.recv()?;
+                    guard
+                        .1
+                        .send(FunctionCall {
+                            args: mapped,
+                            function_id: hf.function_id,
+                            function_pointer: hf.function_pointer,
+                            num_results: results.len(),
+                            worker_index: guard.0,
+                        })
+                        .map_err(|e| wasmtime::Error::msg(e.to_string()))?;
+                    let output = guard
+                        .2
+                        .recv()
+                        .map_err(|e| wasmtime::Error::msg(e.to_string()))?;
                     let mut outputs = output.into_iter();
                     for value in results {
                         *value = outputs.next().unwrap();
                     }
-                    return Ok(());
+                    return std::result::Result::Ok(());
                 }
 
                 // Pass the `Caller` down explicitly. `execute_function` lends
                 // the store borrow to re-entrant call stubs only for the
                 // duration of the Dart callback, so no transmuted context ever
                 // outlives the call.
-                Self::execute_function(caller, mapped, f, hf.function_id, results)?;
-                Ok(())
+                Self::execute_function(caller, mapped, f, hf.function_id, results)
+                    .map_err(|e| wasmtime::Error::msg(e.to_string()))?;
+                std::result::Result::Ok(())
             },
         );
         let raw_id = unsafe { func.to_raw(&mut store) as usize };
@@ -1622,10 +1673,11 @@ impl GrainWasmModuleId {
     pub fn create_global(&self, value: WasmVal, mutable: bool) -> Result<RustOpaque<Global>> {
         self.with_module_mut(|mut store| {
             let mapped = value.to_val();
+            let mapped_ty = mapped.ty(&store)?;
             let global = Global::new(
                 &mut store,
                 GlobalType::new(
-                    mapped.ty(),
+                    mapped_ty,
                     if mutable {
                         Mutability::Var
                     } else {
@@ -1642,10 +1694,18 @@ impl GrainWasmModuleId {
     pub fn create_table(&self, value: WasmVal, table_type: TableArgs) -> Result<RustOpaque<Table>> {
         self.with_module_mut(|mut store| {
             let mapped_value = value.to_val();
+            let val_ty = mapped_value.ty(&store)?;
+            let elem_ty = val_ty
+                .as_ref()
+                .ok_or_else(|| anyhow::anyhow!("table element must be a reference type"))?
+                .clone();
             let table = Table::new(
                 &mut store,
-                TableType::new(mapped_value.ty(), table_type.minimum, table_type.maximum),
-                mapped_value,
+                TableType::new(elem_ty, table_type.minimum, table_type.maximum)
+                    .map_err(to_anyhow)?,
+                mapped_value
+                    .ref_()
+                    .ok_or_else(|| anyhow::anyhow!("table init value must be a reference value"))?,
             )
             .map_err(to_anyhow)?;
             Ok(RustOpaque::new(table))
@@ -1689,7 +1749,7 @@ impl GrainWasmModuleId {
 
     #[frb(sync)]
     pub fn get_memory_data_pointer(&self, memory: RustOpaque<Memory>) -> usize {
-        self.with_module(|store| memory.data_ptr(store) as usize)
+        self.with_module(|store| memory.data(store).as_ptr() as usize)
     }
 
     #[frb(sync)]
@@ -1697,9 +1757,12 @@ impl GrainWasmModuleId {
         &self,
         memory: RustOpaque<Memory>,
     ) -> PointerAndLength {
-        self.with_module(|store| PointerAndLength {
-            pointer: (memory.data_ptr(store) as usize).try_into().unwrap(),
-            length: memory.data_size(store).try_into().unwrap(),
+        self.with_module(|store| {
+            let data = memory.data(store);
+            PointerAndLength {
+                pointer: (data.as_ptr() as usize).try_into().unwrap(),
+                length: data.len().try_into().unwrap(),
+            }
         })
     }
 
@@ -1752,7 +1815,7 @@ impl GrainWasmModuleId {
 
     #[frb(sync)]
     pub fn get_table_size(&self, table: RustOpaque<Table>) -> u32 {
-        self.with_module(|store| table.size(store))
+        self.with_module(|store| table.size(store).try_into().unwrap())
     }
 
     #[frb(sync)]
@@ -1763,21 +1826,36 @@ impl GrainWasmModuleId {
     #[frb(sync)]
     pub fn grow_table(&self, table: RustOpaque<Table>, delta: u32, value: WasmVal) -> Result<u32> {
         self.with_module_mut(|mut store| {
-            let mapped = value.to_val();
-            table.grow(&mut store, delta, mapped).map_err(to_anyhow)
+            let mapped = value
+                .to_val()
+                .ref_()
+                .ok_or_else(|| anyhow::anyhow!("table init value must be a reference value"))?;
+            table
+                .grow(&mut store, delta.into(), mapped)
+                .map(|n| n.try_into().unwrap())
+                .map_err(to_anyhow)
         })
     }
 
     #[frb(sync)]
     pub fn get_table(&self, table: RustOpaque<Table>, index: u32) -> Option<WasmVal> {
-        self.with_module_mut(|store| table.get(store, index).map(WasmVal::from_val))
+        self.with_module_mut(|store| {
+            table
+                .get(store, index.into())
+                .map(|r| WasmVal::from_val(Val::from(r)))
+        })
     }
 
     #[frb(sync)]
     pub fn set_table(&self, table: RustOpaque<Table>, index: u32, value: WasmVal) -> Result<()> {
         self.with_module_mut(|mut store| {
-            let mapped = value.to_val();
-            table.set(&mut store, index, mapped).map_err(to_anyhow)
+            let mapped = value
+                .to_val()
+                .ref_()
+                .ok_or_else(|| anyhow::anyhow!("table value must be a reference value"))?;
+            table
+                .set(&mut store, index.into(), mapped)
+                .map_err(to_anyhow)
         })
     }
 
@@ -1790,33 +1868,55 @@ impl GrainWasmModuleId {
         len: u32,
     ) -> Result<()> {
         self.with_module_mut(|mut store| {
-            let mapped = value.to_val();
+            let mapped = value
+                .to_val()
+                .ref_()
+                .ok_or_else(|| anyhow::anyhow!("table fill value must be a reference value"))?;
             table
-                .fill(&mut store, index, mapped, len)
+                .fill(&mut store, index.into(), mapped, len.into())
                 .map(|_| ())
                 .map_err(to_anyhow)
         })
     }
 
     // FUEL
-    //
 
     #[frb(sync)]
     pub fn add_fuel(&self, delta: i64) -> Result<()> {
-        self.with_module_mut(|mut store| store.add_fuel(delta.cast_unsigned()))
+        self.with_module_mut(|mut store| {
+            let remaining = store.get_fuel()?;
+            store.set_fuel(remaining.saturating_add(delta.cast_unsigned()))?;
+            let state = store.data_mut();
+            state.fuel_added = state.fuel_added.saturating_add(delta);
+            Ok(())
+        })
     }
 
     #[frb(sync)]
     pub fn fuel_consumed(&self) -> Option<i64> {
-        self.with_module_mut(|store| store.fuel_consumed().map(|f| f.cast_signed()))
+        self.with_module_mut(|store| {
+            let remaining = store.get_fuel().ok()?;
+            Some(
+                store
+                    .data()
+                    .fuel_added
+                    .saturating_sub(remaining.cast_signed()),
+            )
+        })
     }
 
     #[frb(sync)]
     pub fn consume_fuel(&self, delta: i64) -> Result<i64> {
         self.with_module_mut(|mut store| {
-            store
-                .consume_fuel(delta.cast_unsigned())
-                .map(|f| f.cast_signed())
+            let remaining = store.get_fuel()?;
+            if delta.cast_unsigned() > remaining {
+                anyhow::bail!("not enough fuel remaining in store");
+            }
+            let next = remaining - delta.cast_unsigned();
+            store.set_fuel(next)?;
+            let state = store.data_mut();
+            state.fuel_added = state.fuel_added.saturating_add(delta);
+            Ok(next.cast_signed())
         })
     }
 }
@@ -1832,10 +1932,10 @@ pub struct CompiledModule(pub RustOpaque<Arc<std::sync::Mutex<Module>>>);
 
 impl CompiledModule {
     #[frb(sync)]
-    pub fn create_shared_memory(&self, memory_type: MemoryTy) -> Result<GrainWasmSharedMemory> {
-        let module = self.0.lock().unwrap();
-        let memory = SharedMemory::new(module.engine(), memory_type.to_memory_type()?)?;
-        Ok(memory.into())
+    pub fn create_shared_memory(&self, _memory_type: MemoryTy) -> Result<GrainWasmSharedMemory> {
+        Err(anyhow::anyhow!(
+            "shared memory is not supported by this runtime build"
+        ))
     }
 
     #[frb(sync)]
@@ -1911,7 +2011,7 @@ pub fn compile_wasm_sync(module_wasm: Vec<u8>, config: ModuleConfig) -> Result<C
 }
 
 #[frb(sync)]
-pub fn wasm_features_for_config(config: ModuleConfig) -> WasmFeatures {
+pub fn wasm_features_for_config(config: ModuleConfig) -> crate::config::WasmFeatures {
     config.wasm_features()
 }
 

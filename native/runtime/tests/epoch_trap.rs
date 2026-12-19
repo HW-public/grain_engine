@@ -10,9 +10,7 @@ use std::sync::Arc;
 
 use wasmtime::*;
 
-#[test]
-fn epoch_trap_is_a_typed_error() {
-    let mut config = Config::new();
+fn assert_epoch_trap(mut config: Config) {
     config.epoch_interruption(true);
     let engine = Engine::new(&config).unwrap();
 
@@ -57,4 +55,11 @@ fn epoch_trap_is_a_typed_error() {
         "took {elapsed:?}"
     );
     eprintln!("epoch trap after {elapsed:?}: {msg}");
+}
+
+#[test]
+fn epoch_trap_is_a_typed_error() {
+    // On armv7 (no Cranelift host backend) wasmtime selects the built-in
+    // Pulley interpreter automatically, so this covers Pulley there too.
+    assert_epoch_trap(Config::new());
 }

@@ -4,27 +4,20 @@
 # 用法：
 #   ANDROID_NDK_HOME=<ndk 路径> ./build_android.sh [输出目录] [abi...]
 # 默认输出到 ./jniLibs，目录结构为 <abi>/libgrain_wasm_dart.so。
-# 默认 ABI：arm64-v8a x86_64（wasmtime 后端）。
+# 默认 ABI：arm64-v8a x86_64 armeabi-v7a（单 wasmtime 后端：
+#   arm64-v8a/x86_64 用 Cranelift 编译，armeabi-v7a 自动落 Pulley 解释器）。
 #
 # 重要：本脚本**不再改写任何源码**。
 #   src/api.rs 是唯一实现，直接参与编译；不存在 api_wasmtime.rs /
 #   api_wasmi.rs 副本（12-03 的旧副本已删除：它们缺 stage-0.9 的
 #   per-instance REGISTRY 与 epoch 支持，却在旧脚本里用 `cp` 覆盖 api.rs，
 #   会把新实现静默回退）。
-#   后端只能由 Cargo feature 选择，且当前只有 wasmtime 可用。
+#   后端只能由 Cargo feature 选择，且当前只有 wasmtime 51 一条路径：
+#   wasmtime 51 的 build.rs 在无 Cranelift 后端的宿主（armv7）上自动选
+#   Pulley 解释器，epoch 时间中断同样生效（见 tests/epoch_trap.rs）。
 #
-# 后端现状（如实记录，不要假设 wasmi 能用）：
-#   - src/api.rs 顶部硬编码 `use wasmtime::*;`，没有任何 `cfg(feature =
-#     "wasmi")` 分支；Cargo.toml 的 wasmi feature 也没有依赖映射。
-#     因此 `--no-default-features --features wasmi` 无法编译本 crate。
-#   - armeabi-v7a 需要 wasmi（wasmtime 14 不支持 armv7）。wasmi 已决策不做
-#     （2026-12-08），本脚本对 armeabi-v7a **直接报错退出**，绝不产出
-#     一个后端错误的二进制。
-#
-# 产物状态（2026-12-08）：android/src/main/jniLibs/ 内 arm64-v8a 与 x86_64 的
-#   `.so` 已用 NDK r28c 重编（含 C-unwind trap 修复、stage-0.9 REGISTRY 与
-#   epoch），16KB 对齐已用 NDK llvm-readelf 验证。旧的 armeabi-v7a `.so` 已
-#   从仓库删除（它早于上述修复）。重新生成：
+# 产物状态：android/src/main/jniLibs/ 内 arm64-v8a、x86_64 与 armeabi-v7a
+#   的 `.so` 均由本脚本生成，16KB 对齐已用 NDK llvm-readelf 验证。重新生成：
 #     ANDROID_NDK_HOME=<ndk> ./build_android.sh jniLibs
 #     cp -r jniLibs/* ../android/src/main/jniLibs/
 #   源码改动后务必重编并同期提交（CI release.yml 有 dll/so 落后检测）。
@@ -37,7 +30,7 @@ shift || true
 if [ "$#" -gt 0 ]; then
   ABIS=("$@")
 else
-  ABIS=(arm64-v8a x86_64)
+  ABIS=(arm64-v8a x86_64 armeabi-v7a)
 fi
 
 if [ -z "${ANDROID_NDK_HOME:-}" ]; then
@@ -47,15 +40,9 @@ fi
 
 for abi in "${ABIS[@]}"; do
   case "$abi" in
-    arm64-v8a|x86_64) ;;
-    armeabi-v7a)
-      echo "错误：armeabi-v7a 需要 wasmi 后端，但 src/api.rs 目前只能以 wasmtime 编译" >&2
-      echo "      （api.rs 硬编码 use wasmtime::*，没有 wasmi cfg 分支）。" >&2
-      echo "      在 wasmi 版实现落地前不会产出该 ABI 的二进制，以免发出错误后端。" >&2
-      exit 2
-      ;;
+    arm64-v8a|x86_64|armeabi-v7a) ;;
     *)
-      echo "错误：未知 ABI '$abi'（支持 arm64-v8a x86_64）" >&2
+      echo "错误：未知 ABI '$abi'（支持 arm64-v8a x86_64 armeabi-v7a）" >&2
       exit 3
       ;;
   esac
@@ -67,10 +54,6 @@ if ! grep -q '^default = \["wasmtime"' Cargo.toml; then
   exit 4
 fi
 ./check_source_layout.sh
-
-# rustc 1.100 的 `dangerous_implicit_autorefs` deny-by-default lint 已在
-# vendor/wasmtime-runtime/src/mmap/unix.rs 打补丁修复（与 mmap/windows.rs
-# 同款显式 raw-pointer 读法），不再需要 RUSTFLAGS 放行。
 
 mkdir -p "$OUT"
 # 安装产物按 target 自动分目录写进各 ABI 子目录。

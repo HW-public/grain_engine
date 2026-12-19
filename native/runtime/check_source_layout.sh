@@ -34,9 +34,13 @@ fi
 grep -q '^default = \["wasmtime"' Cargo.toml \
   || fail "Cargo.toml 默认 feature 不是 wasmtime"
 
-# 6. Windows trap 修复的 vendor patch 必须仍在 Cargo.toml 里，否则编出来的
-#    dll 在 Windows 上 trap 会 abort 而不是返回 Err。
-grep -q 'wasmtime-runtime = { path = "vendor/wasmtime-runtime" }' Cargo.toml \
-  || fail "Cargo.toml 缺少 wasmtime-runtime vendor patch（C-unwind trap 修复）"
+# 6. wasmtime 51（Cranelift + 内置 Pulley）是唯一运行时，不允许退回 wasmtime 14
+#    或引入第二个解释器后端；vendor 目录与 patch 不再需要。
+if [ -d vendor ]; then
+  fail "发现 vendor/ 目录：wasmtime 51 走 crates.io，旧的 vendor patch 应保持删除"
+fi
+if grep -q '^\[patch.crates-io\]' Cargo.toml; then
+  fail "Cargo.toml 仍有 [patch.crates-io]：wasmtime 51 不需要 vendor patch"
+fi
 
-echo "OK: runtime source layout consistent (api.rs only, REGISTRY+epoch present, wasmtime default, vendor patch in place)"
+echo "OK: runtime source layout consistent (api.rs only, REGISTRY+epoch present, wasmtime default, no vendor patch)"

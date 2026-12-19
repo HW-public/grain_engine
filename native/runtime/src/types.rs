@@ -80,7 +80,12 @@ impl WasmVal {
             WasmVal::f64(i) => wasmtime::Val::F64(i.to_bits()),
             WasmVal::v128(i) => wasmtime::Val::V128(wasmtime::V128::from(u128::from_ne_bytes(i))),
             WasmVal::funcRef(i) => wasmtime::Val::FuncRef(i.map(|f| f.func_wasmtime)),
-            WasmVal::externRef(i) => wasmtime::Val::ExternRef(i.map(wasmtime::ExternRef::new)),
+            WasmVal::externRef(i) => {
+                if i.is_some() {
+                    panic!("host externref is not supported in this runtime build");
+                }
+                wasmtime::Val::ExternRef(None)
+            }
         }
     }
 
@@ -93,8 +98,9 @@ impl WasmVal {
             wasmtime::Val::F32(i) => WasmVal::f32(f32::from_bits(i)),
             wasmtime::Val::F64(i) => WasmVal::f64(f64::from_bits(i)),
             wasmtime::Val::FuncRef(i) => WasmVal::funcRef(i.map(|f| RustOpaque::new(f.into()))),
-            wasmtime::Val::ExternRef(i) => {
-                WasmVal::externRef(i.map(|i| *i.data().downcast_ref::<u32>().unwrap()))
+            wasmtime::Val::ExternRef(_) => WasmVal::externRef(None),
+            wasmtime::Val::AnyRef(_) | wasmtime::Val::ExnRef(_) | wasmtime::Val::ContRef(_) => {
+                panic!("unsupported reference type in WasmVal")
             }
         }
     }
@@ -155,9 +161,9 @@ impl From<&TableType> for TableTy {
 impl From<&wasmtime::TableType> for TableTy {
     fn from(value: &wasmtime::TableType) -> Self {
         TableTy {
-            element: (&value.element()).into(),
-            minimum: value.minimum(),
-            maximum: value.maximum(),
+            element: (value.element()).into(),
+            minimum: value.minimum().try_into().unwrap(),
+            maximum: value.maximum().map(|v| v.try_into().unwrap()),
         }
     }
 }
@@ -204,8 +210,13 @@ impl From<&wasmtime::ValType> for ValueTy {
             wasmtime::ValType::F32 => ValueTy::f32,
             wasmtime::ValType::F64 => ValueTy::f64,
             wasmtime::ValType::V128 => ValueTy::v128,
-            wasmtime::ValType::FuncRef => ValueTy::funcRef,
-            wasmtime::ValType::ExternRef => ValueTy::externRef,
+            wasmtime::ValType::Ref(r) => {
+                if r.heap_type().is_extern() {
+                    ValueTy::externRef
+                } else {
+                    ValueTy::funcRef
+                }
+            }
         }
     }
 }
@@ -225,6 +236,16 @@ impl From<ValueTy> for ValueType {
     }
 }
 
+impl From<&wasmtime::RefType> for ValueTy {
+    fn from(value: &wasmtime::RefType) -> Self {
+        if value.heap_type().is_extern() {
+            ValueTy::externRef
+        } else {
+            ValueTy::funcRef
+        }
+    }
+}
+
 #[cfg(feature = "wasmtime")]
 impl From<ValueTy> for wasmtime::ValType {
     fn from(value: ValueTy) -> Self {
@@ -234,8 +255,8 @@ impl From<ValueTy> for wasmtime::ValType {
             ValueTy::f32 => wasmtime::ValType::F32,
             ValueTy::f64 => wasmtime::ValType::F64,
             ValueTy::v128 => wasmtime::ValType::V128,
-            ValueTy::funcRef => wasmtime::ValType::FuncRef,
-            ValueTy::externRef => wasmtime::ValType::ExternRef,
+            ValueTy::funcRef => wasmtime::ValType::Ref(wasmtime::RefType::FUNCREF),
+            ValueTy::externRef => wasmtime::ValType::Ref(wasmtime::RefType::EXTERNREF),
         }
     }
 }
@@ -280,6 +301,7 @@ impl From<&wasmtime::ExternType> for ExternalType {
             wasmtime::ExternType::Global(f) => ExternalType::Global(f.into()),
             wasmtime::ExternType::Table(f) => ExternalType::Table(f.into()),
             wasmtime::ExternType::Memory(f) => ExternalType::Memory(f.into()),
+            wasmtime::ExternType::Tag(_) => unreachable!("tag imports are not supported"),
         }
     }
 }
@@ -478,6 +500,7 @@ impl From<wasmtime::Extern> for ExternalValue {
             wasmtime::Extern::Table(t) => ExternalValue::Table(RustOpaque::new(t)),
             wasmtime::Extern::Memory(m) => ExternalValue::Memory(RustOpaque::new(m)),
             wasmtime::Extern::SharedMemory(m) => ExternalValue::SharedMemory(m.into()),
+            wasmtime::Extern::Tag(_) => unreachable!("tag exports are not supported"),
         }
     }
 }
@@ -568,14 +591,16 @@ impl MemoryTy {
     #[cfg(feature = "wasmtime")]
     pub fn to_memory_type(&self) -> Result<wasmtime::MemoryType> {
         if self.shared {
-            return Ok(wasmtime::MemoryType::shared(
+            wasmtime::MemoryType::shared(
                 self.minimum,
                 self.maximum.ok_or(anyhow::anyhow!(
                     "maximum_pages is required for shared memories"
                 ))?,
-            ));
+            )
+            .map_err(to_anyhow)
+        } else {
+            wasmtime::MemoryType::new(self.minimum, self.maximum).map_err(to_anyhow)
         }
-        Ok(wasmtime::MemoryType::new(self.minimum, self.maximum))
     }
 }
 
