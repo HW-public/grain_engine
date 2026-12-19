@@ -14,12 +14,12 @@ lib/                     # 宿主引擎（Dart）
 
 native/
 ├── runtime/                   # Rust 运行时（crate: grain_wasm_dart）
-│   ├── Cargo.toml             # 唯一 manifest（含 [patch.crates-io] 的 C-unwind 修复）
-│   ├── vendor/wasmtime-runtime/  # 打补丁的 wasmtime-runtime（见其 README-grain.md）
-│   ├── src/api.rs             # 唯一 API 实现（wasmtime 后端）
+│   ├── Cargo.toml             # 唯一 manifest（单后端 wasmtime 51）
+│   ├── src/api.rs             # 唯一 API 实现（wasmtime 51：Cranelift + 内置 Pulley）
+│   ├── tests/epoch_trap.rs    # epoch 时间中断为可捕获错误（armv7 仍走同一套 epoch 检查）
 │   ├── check_source_layout.sh # 守卫：旧后端副本混回来即失败
 │   ├── .cargo/config.toml     # Android 16KB 页对齐链接参数
-│   └── build_android.sh       # 交叉编译（当前仅 wasmtime 系 ABI 可编）
+│   └── build_android.sh       # 交叉编译（arm64-v8a / x86_64 / armeabi-v7a）
 └── windows-x64/
     └── grain_wasm_dart.dll    # Windows 预编译产物（随仓库提交）
 
@@ -43,7 +43,8 @@ THIRD_PARTY_LICENSE.txt        # 第三方运行时许可（MIT 全文）
 | Dart SDK | `^3.10.0` | 运行时与生成代码要求 |
 | Flutter | `>=3.10.0` | Android 插件模块使用 `flutter.compileSdkVersion` |
 | NDK | r28+ | 16KB 页对齐链接 |
-| Rust target | `aarch64-linux-android` / `x86_64-linux-android` + `cargo-ndk` | Android 交叉编译（`armv7-linux-androideabi` 已决策不做） |
+| Rust target | `aarch64-linux-android` / `x86_64-linux-android` / `armv7-linux-androideabi` + `cargo-ndk` | Android 交叉编译 |
+| wasmtime | **51.0.2**（`cranelift` + `runtime`） | 唯一运行时；armv7 自动落内置 Pulley 解释器 |
 
 升级 `flutter_rust_bridge` 时必须重新生成绑定（见第 6 节），并同步修改
 `native/runtime/Cargo.toml` 与 `pubspec.yaml`。
@@ -81,35 +82,34 @@ cp -r jniLibs/* ../android/src/main/jniLibs/     # 放进插件模块
 
 脚本行为（2026-12-07 起，已移除 `cp` 覆盖源码的旧流程）：
 
-- `arm64-v8a` / `x86_64`：wasmtime 后端（唯一实现 `src/api.rs`）
-- `armeabi-v7a`：**不支持（已决策不做）**。脚本以退出码 2 明确拒绝该 ABI，
-  而不是产出错误后端的二进制
+- `arm64-v8a` / `x86_64`：wasmtime 51 的 Cranelift 编译器
+- `armeabi-v7a`：wasmtime 51 内置的 **Pulley 解释器**（`wasmtime` 的 build.rs 在
+  没有 Cranelift 后端的宿主上自动选 Pulley，`pulley-interpreter` 编进同一份 `.so`）
+- 三个 ABI 共用同一份 `src/api.rs`、同一个 `Cargo.toml`；epoch 时间中断、
+  fuel、WASI、内存配额在 Pulley 上同样生效（epoch 检查是 Cranelift lowering
+  出的普通指令，Pulley 逐条执行；x64 宿主无法强设 `pulley64` 运行，wasmtime
+  只允许跨目标预编译，因此 armv7 的真机验证由 `epoch_trap` 交叉构建与真机复核覆盖）
 - 脚本绝不改写 `src/api.rs`；`Cargo.toml` 是唯一 manifest
 - 16KB 页对齐由 `.cargo/config.toml` 的 `-Wl,-z,max-page-size=16384` 保证
 
-> **决策：不实现 wasmi / armeabi-v7a（2026-12-08，产品确认）**
+> **决策：单后端 wasmtime 51 + Pulley（2026-12-19）**
 >
-> 32 位 ARM（armeabi-v7a）需要 wasmi 运行时，因为 wasmtime 14 不支持 armv7。
-> 经评估**决定不做**，理由：
-> 1. 成本高：`api.rs` 硬编码 `use wasmtime::*`，双后端需按类型拆分全部实现
->    （`Store`/`Linker`/`Caller`/`Memory` 全是不同 crate 的同名类型）。
-> 2. 能力降级：wasmi 无 epoch（只能靠 fuel 中断）、无共享内存/多线程、
->    ResourceLimiter 语义不同——armv7 用户会拿到明显更弱的安全模型。
-> 3. **依赖硬冲突**：`wasmi_wasi 0.31.2` 依赖 `wasi-common 2.0.2`，`wasmtime-wasi 14`
->    依赖 `wasi-common 14.0.4`，两者都声明 `links = "wasi-common-19"`，
->    cargo 永远无法在同一依赖图共存 → wasmi 版只能不带 WASI。
-> 4. 目标设备（2015 年前后的 32 位机）占比持续下降；Google Play 2023 起
->    已不接收不含 64 位的应用。
+> 2026-12-08 的「不实现 wasmi / armeabi-v7a」决策已被替代：wasmtime 升到 51 后
+> 自带 Pulley 解释器，armv7 不再需要第二个运行时 crate。方案：
+> 1. **单后端**：`src/api.rs` 仍只有 wasmtime 一套实现，不拆类型、不拆 crate。
+> 2. **arm64 / x64 / Windows**：Cranelift 编译；**armv7**：Pulley 解释器。
+> 3. **按墙钟中断保留**：epoch 是编译器 lowering 出的普通指令，Pulley 照常执行
+>    epoch 检查；fuel 仍只作指令预算。
+> 4. wasmtime 14 时代的 `vendor/wasmtime-runtime`（Windows C-unwind 补丁）
+>    已删除：wasmtime 51 原生吞掉 trap 展开，`cargo test` 的 epoch 用例通过。
 >
-> 若未来需求变化需要恢复，最小路径：新增 `src/api_wasmi.rs`（不动 `api.rs`），
-> lib.rs 按 cfg 选模块，先只支持「无 WASI + fuel 中断」，并在文档明确能力降级。
+> 已知边界：Pulley 是解释器，CPU 密集型插件的吞吐低于 Cranelift；若后续成为
+> 瓶颈，可考虑对 armv7 做 AOT 预编译（wasmtime `precompile_module` + Pulley
+> 目标），而不是自维护 Cranelift ARM32 后端。
 >
-> **Android 产物状态（2026-12-08）**：
-> - `arm64-v8a` / `x86_64` 的 `.so` **已用 NDK r28c 重编**（含 C-unwind 补丁、
->   REGISTRY、epoch），16KB 对齐已用 NDK llvm-readelf 验证。
-> - `armeabi-v7a` 的旧 `.so` **已从仓库删除**（它早于 trap 修复，留着会让
->   armv7 设备拿到无法捕获 trap 的运行时）。删除后 Flutter 打包对该 ABI
->   明确失败，而不是静默发布坏二进制。
+> **Android 产物状态**：`arm64-v8a`、`x86_64`、`armeabi-v7a` 三个 `.so` 均由
+> `./build_android.sh` 生成（NDK r29，wasmtime 51 + Pulley），16KB 对齐已用
+> NDK llvm-readelf 验证。
 
 ### 分发
 
@@ -121,7 +121,7 @@ grain_engine 后，Flutter 工具链自动把 `jniLibs` 合并进 APK——
 
 ```bash
 readelf -lW android/src/main/jniLibs/arm64-v8a/libgrain_wasm_dart.so | grep LOAD   # align = 0x4000
-unzip -l <app>.apk | grep libgrain_wasm_dart                                        # APK 内 arm64-v8a / x86_64 齐全
+unzip -l <app>.apk | grep libgrain_wasm_dart                                        # APK 内 arm64-v8a / x86_64 / armeabi-v7a 齐全
 ```
 
 ## 5. Windows DLL 构建
@@ -143,7 +143,7 @@ CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER="<rustup>/toolchains/stable-x86_64-pc
 | 改动位置 | 需要做什么 |
 |---|---|
 | `lib/**`（Dart 逻辑） | 无额外步骤，App 重新构建即生效 |
-| `native/runtime/src/**`（Rust 实现） | 重编 Android 两个 ABI（arm64-v8a / x86_64）+ Windows DLL（第 4、5 节）；清理 Gradle 原生库中间产物后重建 App |
+| `native/runtime/src/**`（Rust 实现） | 重编 Android 三个 ABI（arm64-v8a / x86_64 / armeabi-v7a）+ Windows DLL（第 4、5 节）；清理 Gradle 原生库中间产物后重建 App |
 | `native/runtime/src/api*.rs` / 对外接口（frb） | 先重新生成绑定：`flutter_rust_bridge_codegen generate`（配置见根目录 `flutter_rust_bridge.yaml`），再按上一条重编两端，并 `flutter clean` 全量重建 |
 
 ### 缓存坑（务必注意）

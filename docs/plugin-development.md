@@ -111,15 +111,17 @@ plugin.dispose();
 > 早前的「fuel 耗尽 → `panic in a function that cannot unwind` → 进程退出 127」
 > 判定是 **wasmtime 14 在 Windows 上的库调用 ABI bug**：trap 通过 SEH 展开穿越
 > 了 `extern "C"`（nounwind）帧，现代 rustc 检测到后直接 abort——与 `panic=abort`
-> 无关。仓库内置的 `native/runtime/vendor/wasmtime-runtime` 把这些帧声明为
-> `extern "C-unwind"` 后，两种 trap 都返回普通错误（`wasm trap: all fuel
-> consumed` / `wasm trap: interrupt`），进程存活、Dart 可捕获。
+> 无关。2026-12-19 升级 wasmtime 51 后，上游自己把 libcall 帧改为可展开，原
+> `vendor/wasmtime-runtime` 补丁已删除；`cargo test --test epoch_trap`（宿主）
+> 验证两种 trap 都返回普通错误（`wasm trap: all fuel consumed` /
+> `wasm trap: interrupt`），进程存活、Dart 可捕获。
 > 复现：`example/spikes/bin/s5_fuel_abort.dart`（fuel）与 `s7_epoch_abort.dart`
 > （epoch）。**新平台/新工具链接入时务必先跑这两个 spike 复核。**
 >
 > 仍建议：fuel 是**指令预算**不是超时，成本可预测性差；需要「按时间掐死」
-> 用 `epochInterruption`（epoch 是粗粒度，精度约一个 tick）。wasmi 后端
-> （armv7）没有 epoch，只能靠 fuel。
+> 用 `epochInterruption`（epoch 是粗粒度，精度约一个 tick）。armeabi-v7a 走
+> wasmtime 51 的内置 Pulley 解释器，epoch 同样生效，不再有「armv7 只能靠 fuel」
+> 的降级。
 
 完整示例见 `example/harness/`（`flutter run -d windows --release`，
 `WASM_DIR` 环境变量指向 wasm 产物目录）。

@@ -9,12 +9,12 @@
 // Fixture: pdk/rust panic_test.wasm exposes `spin()` (infinite loop) and
 // `add(a,b)`.
 //
-// Historical note: before the vendored wasmtime-runtime patch (extern
-// "C-unwind" libcalls) ANY wasm trap — fuel or epoch — aborted the process on
-// Windows. With the patch the trap surfaces as a normal error, so these tests
-// can run in-process. Raw exported calls bypass the host's `_guard`, so they
-// throw the transport error (`GrainException`) rather than `SandboxError`;
-// both prove the trap is catchable and non-fatal.
+// Historical note: before the wasmtime 14 C-unwind workaround (and again on
+// wasmtime 51 without any patch) ANY wasm trap — fuel or epoch — used to abort
+// the process on Windows. With wasmtime 51 the trap surfaces as a normal error,
+// so these tests can run in-process. Raw exported calls bypass the host's
+// `_guard`, so they throw the transport error (`GrainException`) rather than
+// `SandboxError`; both prove the trap is catchable and non-fatal.
 
 import 'dart:async';
 import 'dart:io';

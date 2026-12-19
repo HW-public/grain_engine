@@ -44,7 +44,7 @@ abstract class WasmModule {
   /// shared memory to be able to use workers.
   /// [epochTickMillis] enables epoch-based interruption: when non-null the
   /// engine bumps its epoch every [epochTickMillis] milliseconds, letting the
-  /// host trap calls by wall-clock time (wasmtime backend only).
+  /// host trap calls by wall-clock time (all ABIs, including armv7 Pulley).
   /// [maxMemoryBytes] caps the instance's linear memory; `memory.grow` past it
   /// fails.
   WasmInstanceBuilder builder({

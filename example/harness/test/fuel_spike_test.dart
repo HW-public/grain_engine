@@ -7,7 +7,8 @@
 //   "panic in a function that cannot unwind". Root cause was NOT panic=abort
 //   but wasmtime 14's `extern "C"` libcall impls on Windows: the SEH unwind
 //   raised by `longjmp` crossed a nounwind frame and modern rustc aborted.
-//   Fix: vendor/wasmtime-runtime declares those frames `extern "C-unwind"`.
+//   wasmtime 51 returns traps as normal errors without any vendor patch
+//   (the old `vendor/wasmtime-runtime` patch was removed at the upgrade).
 //   Repro both ways with example/spikes/bin/s5_fuel_abort.dart.
 //
 // Run: cd example/harness && flutter test test/fuel_spike_test.dart
@@ -51,11 +52,11 @@ void main() {
     print('[spike] panic() threw: $caught');
   }, skip: nativeSkipReason);
 
-  // VERDICT (corrected 2026-12-07 with the vendored wasmtime-runtime patch):
+  // VERDICT (corrected 2026-12-07; stock again on wasmtime 51 since 2026-12-19):
   // fuel exhaustion is a normal catchable trap, NOT an abort. The earlier
   // "aborts the process" verdict was the wasmtime 14 `extern "C"` libcall bug
-  // on Windows (SEH unwind crossing a nounwind frame), fixed by declaring the
-  // libcall frame `extern "C-unwind"` in vendor/wasmtime-runtime.
+  // on Windows (SEH unwind crossing a nounwind frame); wasmtime 51 now returns
+  // it as a normal error without a vendor patch.
   test(
     'VERDICT: spin() + fuel exhaustion is a catchable trap',
     () async {

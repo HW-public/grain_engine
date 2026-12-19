@@ -42,8 +42,9 @@ substrate — see [docs/architecture.md](docs/architecture.md).
   same process keep running
 - **Fuel budget, with a warning** — opt-in instruction budget. Fuel exhaustion is
   a catchable trap on the desktop build (the earlier "aborts the process /
-  exit 127" reading was a wasmtime 14 `extern "C"` frame bug, fixed by the
-  vendored `C-unwind` patch), but fuel counts instructions, not time, so it stays
+  exit 127" reading was a wasmtime 14 `extern "C"` frame bug; wasmtime 51 now
+  returns it as a normal error without a vendor patch), but fuel counts
+  instructions, not time, so it stays
   a cost cap for trusted plugins and **never a timeout mechanism** — see
   [docs/plugin-development.md](docs/plugin-development.md) and
   `docs/design/engine-v1-redesign.md` §19
@@ -185,7 +186,7 @@ near-native. The rule path exists because most sites don't need code at all.
 |---|---------|--------|
 | 1 | Real-source fetch | latest 969ms / 20 items (JS-engine baseline 491ms/17, same class) |
 | 2 | Async bridge | search 436ms, exact hit; async host results via event_wait direct write |
-| 3 | Fuel verdict (2026-12-07, corrected) | `spin()` + fuel 100000 → catchable `wasm trap: all fuel consumed`; the host process stays alive and a fresh instance runs. The earlier abort/exit 127 reading was a wasmtime 14 `extern "C"` frame bug, fixed by the vendored `C-unwind` patch. **Fuel is a cost cap, never a timeout** |
+| 3 | Fuel verdict (2026-12-07, corrected) | `spin()` + fuel 100000 → catchable `wasm trap: all fuel consumed`; the host process stays alive and a fresh instance runs. The earlier abort/exit 127 reading was a wasmtime 14 `extern "C"` frame bug (since fixed upstream; wasmtime 51 returns traps as normal errors). **Fuel is a cost cap, never a timeout** |
 | 4 | Panic isolation | `panic()` (wasm `unreachable`) caught as a typed error; new instance loads normally in-process |
 | 5 | Memory curve | ~2.3MB per plugin (20 instances: 118.6MB RSS) |
 | 6 | Complex validation | Bilibili WBI signing (nav → key derivation → MD5) end-to-end, 176ms/20 items |

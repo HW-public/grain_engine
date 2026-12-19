@@ -5,6 +5,18 @@
 
 ## [Unreleased]
 
+### Changed
+
+- 运行时升级到 wasmtime 51.0.2，保持单后端：arm64-v8a / x86_64 / Windows 走
+  Cranelift，armeabi-v7a 走内置 Pulley 解释器；epoch 时间中断、fuel、WASI 与
+  内存配额在三个平台一致
+- 移除 wasmtime 14 的 `vendor/wasmtime-runtime` C-unwind 补丁（上游已修复
+  Windows trap 展开，`tests/epoch_trap.rs` 验证可捕获）
+
+### Added
+
+- 恢复 armeabi-v7a（32 位 ARM）Android 原生库
+
 ## [1.2.0] - 2026-12-13
 
 ### Added

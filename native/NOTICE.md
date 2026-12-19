@@ -14,5 +14,6 @@ grain_engine 内嵌了第三方 WASM 运行时（MIT）的预编译原生库，�
 - 加载：`lib/src/native_bootstrap.dart` 把 DLL 拷到
   `{project}/.dart_tool/grain_wasm/` 并显式调用 `GrainWasmLibrary.setUp()`
 
-macOS / Linux 暂未内嵌（可用本地 cargo 构建）：
-Android 原生库随 grain_video 的 `jniLibs` 分发（16KB 页对齐）。
+macOS / Linux 暂未内嵌（可用本地 cargo 构建）：Android 原生库由插件模块的
+`android/src/main/jniLibs/<abi>/libgrain_wasm_dart.so` 分发（arm64-v8a /
+x86_64 用 Cranelift，armeabi-v7a 用 wasmtime 内置 Pulley 解释器，全部 16KB 页对齐）。

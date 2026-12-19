@@ -4,6 +4,10 @@
 > 与最终实现不一致处见 §5 的阶段注记。
 > 依据：`docs/abi.md`、`lib/src/host_runtime.dart`、`native/runtime/` 现状调研
 > + grain_video / grain_plugins 消费面调研 + 开源框架对照。
+>
+> **2026-12-19 更新**：运行时升级到 wasmtime 51.0.2，单后端、armv7 走内置
+> Pulley 解释器，epoch 时间中断保留；文中「wasmi / armv7 不做」的结论与
+> `vendor/wasmtime-runtime` 补丁均已作废，当前口径见 `docs/engine-runtime.md`。
 
 ---
 
