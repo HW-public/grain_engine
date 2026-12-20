@@ -5,6 +5,8 @@
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-20
+
 ### Changed
 
 - 运行时升级到 wasmtime 51.0.2，保持单后端：arm64-v8a / x86_64 / Windows 走
@@ -12,8 +14,8 @@
   内存配额在三个平台一致
 - 移除 wasmtime 14 的 `vendor/wasmtime-runtime` C-unwind 补丁（上游已修复
   Windows trap 展开，`tests/epoch_trap.rs` 验证可捕获）
-
-### Added
+- WASI 迁移至 `wasmtime-wasi` p1 接口；`preopened_files`、共享内存与宿主
+  `externref` 不再支持，调用时明确报错
 
 - 恢复 armeabi-v7a（32 位 ARM）Android 原生库
 
