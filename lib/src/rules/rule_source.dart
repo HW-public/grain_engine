@@ -293,11 +293,7 @@ class RuleSource implements SourceProvider {
   bool get supportsCategory => false;
 
   @override
-  Future<String> callCategory(
-    String category,
-    int page, {
-    Duration? timeout,
-  }) {
+  Future<String> callCategory(String category, int page, {Duration? timeout}) {
     throw AbiError(id, 'category not supported');
   }
 

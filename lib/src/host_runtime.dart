@@ -819,16 +819,13 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
   /// Calls guest `category(cat, page)` and pumps until the guest handle resolves.
   /// 可选导出：插件未实现分类入口时抛 [AbiError]。
   @override
-  Future<String> callCategory(
-    String category,
-    int page, {
-    Duration? timeout,
-  }) => _callWithCString(
-    'category',
-    category,
-    extraIntArgs: [page],
-    timeout: timeout,
-  );
+  Future<String> callCategory(String category, int page, {Duration? timeout}) =>
+      _callWithCString(
+        'category',
+        category,
+        extraIntArgs: [page],
+        timeout: timeout,
+      );
 
   /// Calls guest `detail(url)` and pumps until the guest handle resolves.
   /// 可选导出：插件未实现时抛 [AbiError]。
