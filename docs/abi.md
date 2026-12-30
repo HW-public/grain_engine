@@ -152,6 +152,7 @@ last_error_for(handle:i32) -> ptr   // 0 = 该 handle 无错误；非 0 = 错误
 | `metadata_json() -> ptr` | NUL 结尾 JSON；**每次调用新分配**（宿主读完调 `free_result(ptr)`，缓存会悬垂） |
 | `latest(page) -> handle` | 0 = 立即失败（宿主调 `last_error`）；非 0 = guest handle |
 | `search(kw_ptr) -> handle` | 同上；kw 是宿主写入的 NUL 结尾 UTF-8 串 |
+| `category(cat_ptr, page) -> handle` | **可选导出**（v1.x 增量）；cat 为宿主写入的 NUL 结尾 UTF-8 分类名，page 为 i32（1 起）；语义同 `latest`/`search`。插件未实现时宿主 `callCategory` 抛 `AbiError`。未知分类由插件返回 `plugin` 错误信封 |
 | `detail(url_ptr) -> handle` | **v0.2 可选导出**；url 同上；结果 JSON 契约见下节。插件未实现时宿主 `callDetail` 抛 `AbiError` |
 | `watch(url_ptr) -> handle` | **v0.2 可选导出**；url 同上；结果 JSON 契约见下节。插件未实现时宿主 `callWatch` 抛 `AbiError` |
 | `take_result(handle) -> ptr` | 0 = 未完成或出错（**宿主应查 `last_error()` 区分**）；非 0 = NUL 结尾 JSON 指针，读完 `free_result(ptr)` |
@@ -166,7 +167,7 @@ guest handle 形如 `0x40000000 | slab_index`，永不与 host handle（<0x40000
 
 ## 结果 JSON 契约（v0.2 新增）
 
-`latest`/`search` 返回**条目数组**，条目形状由插件自定义（本仓库示例插件为
+`latest`/`search`/`category` 返回**条目数组**，条目形状由插件自定义（本仓库示例插件为
 `{"title","url","cover","update"}`）。`detail`/`watch` 返回**单个对象**：
 
 ### detail(url) -> object

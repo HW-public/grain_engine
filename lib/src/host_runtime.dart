@@ -359,6 +359,7 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
       'metadata_json',
       'latest',
       'search',
+      'category',
       'detail',
       'watch',
       'take_result',
@@ -738,6 +739,7 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
   Future<String> _callWithCString(
     String exportName,
     String arg, {
+    List<int> extraIntArgs = const [],
     Duration? timeout,
   }) async {
     final fn = _functions[exportName];
@@ -749,6 +751,7 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
       );
     }
     final bytes = utf8.encode(arg);
+    final tail = [for (final v in extraIntArgs) WasmVal.i32(v)];
     int handle;
     if (_offMainIsolate) {
       // Async: alloc + write happen in Rust on the worker thread so the main
@@ -772,7 +775,7 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
           exportName,
           () => instance.callFunctionByName(
             name: exportName,
-            args: [WasmVal.i32(ptr)],
+            args: [WasmVal.i32(ptr), ...tail],
           ),
         );
         handle = _wasmValToDart(out.first) as int;
@@ -793,7 +796,7 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
         memory.view.setRange(ptr, ptr + bytes.length, bytes);
         memory.view[ptr + bytes.length] = 0;
         _refuel();
-        handle = await _invokeInt(exportName, fn, [ptr]);
+        handle = await _invokeInt(exportName, fn, [ptr, ...extraIntArgs]);
       } finally {
         await _invokeVoid('dealloc', _functions['dealloc']!, [
           ptr,
@@ -808,6 +811,24 @@ class GrainPlugin implements SourceProvider, CapabilityHost {
   @override
   Future<String> callSearch(String keyword, {Duration? timeout}) =>
       _callWithCString('search', keyword, timeout: timeout);
+
+  /// 是否导出了 `category`（元数据白名单在 instantiate 时固定）。
+  @override
+  bool get supportsCategory => _functions.containsKey('category');
+
+  /// Calls guest `category(cat, page)` and pumps until the guest handle resolves.
+  /// 可选导出：插件未实现分类入口时抛 [AbiError]。
+  @override
+  Future<String> callCategory(
+    String category,
+    int page, {
+    Duration? timeout,
+  }) => _callWithCString(
+    'category',
+    category,
+    extraIntArgs: [page],
+    timeout: timeout,
+  );
 
   /// Calls guest `detail(url)` and pumps until the guest handle resolves.
   /// 可选导出：插件未实现时抛 [AbiError]。

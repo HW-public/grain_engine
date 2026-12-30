@@ -288,6 +288,19 @@ class RuleSource implements SourceProvider {
     return _runOp('search', {'keyword': keyword}, timeout: timeout);
   }
 
+  /// 声明式规则源没有分类导出（分类入口仅 WASM 插件提供）。
+  @override
+  bool get supportsCategory => false;
+
+  @override
+  Future<String> callCategory(
+    String category,
+    int page, {
+    Duration? timeout,
+  }) {
+    throw AbiError(id, 'category not supported');
+  }
+
   @override
   Future<String> callDetail(String url, {Duration? timeout}) {
     return _runOp('detail', {'id': url, 'url': url}, timeout: timeout);
