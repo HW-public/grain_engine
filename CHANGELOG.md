@@ -5,6 +5,17 @@
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-30
+
+### Added
+
+- ABI v1.x 可选导出 `category(cat_ptr, page) -> handle`：分类列表入口，
+  `cat` 为宿主写入的 NUL 结尾 UTF-8 分类名，`page` 为 i32（1 起）；语义同
+  `latest`/`search`，未知分类由插件返回 `plugin` 错误信封。宿主新增
+  `SourceProvider.callCategory` / `supportsCategory`，`GrainPlugin` 在导出
+  存在时可用（`_callWithCString` 支持追加 i32 参数），`RuleSource` 不支持并
+  抛 `AbiError`；插件未实现该导出时宿主 `callCategory` 抛 `AbiError`
+
 ## [1.3.0] - 2026-12-20
 
 ### Changed
